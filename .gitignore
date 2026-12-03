@@ -1,0 +1,21 @@
+
+# Secrets and local files (CogniMesh Member 3)
+.env
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+# Secrets and local files (CogniMesh Member 3)
+.env
+*.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+db.sqlite3
+
+# IDE
+.vscode/
+
+# Logs
+*.log
