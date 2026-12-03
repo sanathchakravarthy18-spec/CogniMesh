@@ -2,26 +2,40 @@
 from app.tutor.tutor_agent import client, MODEL
 
 
-def detect_misconception(concept, student_answer):
+def detect_misconception(
+    concept,
+    student_answer,
+    question="",
+    correct_answer="",
+    evaluation_feedback=""
+):
+    """
+    Detect misconceptions using the student's answer
+    and assessment evaluation context.
+    """
 
-    # Check the input
-    if not concept or not concept.strip():
+    if not isinstance(concept, str) or not concept.strip():
         raise ValueError("Please provide a concept.")
 
-    if not student_answer or not student_answer.strip():
+    if not isinstance(student_answer, str) or not student_answer.strip():
         raise ValueError("Please provide the student's answer.")
 
-    # AI analysis instructions
     prompt = f"""
     You are CogniMesh's Misconception Detection Engine.
 
-    Topic: {concept}
+    Concept: {concept}
+
+    Question: {question}
+
+    Expected answer: {correct_answer}
 
     Student's answer: {student_answer}
 
+    Assessment evaluator feedback: {evaluation_feedback}
+
     Analyse the student's understanding.
 
-    Return your analysis in this format:
+    Return your analysis using these sections:
 
     1. Misconception detected:
     Identify the incorrect belief, if any.
@@ -48,7 +62,6 @@ def detect_misconception(concept, student_answer):
     Be supportive and beginner-friendly.
     """
 
-    # Send the request to Gemini
     try:
         response = client.models.generate_content(
             model=MODEL,
