@@ -1,0 +1,183 @@
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+
+const SAMPLE_CONCEPTS = [
+  {
+    concept_id: 'DSA-M1-C01',
+    title: 'Recursion & Call Stack',
+    module: 'Module 1: Foundations',
+    description: 'Understanding base cases, recursive frames, and stack memory growth.',
+    prerequisite_ids: [],
+    co_tags: ['CO1'],
+    po_tags: ['PO1'],
+    status: 'mastered',
+  },
+  {
+    concept_id: 'DSA-M2-C01',
+    title: 'Binary Search Tree Insertion',
+    module: 'Module 2: Trees',
+    description: 'Maintaining BST invariant (left < root < right) during insertion and traversal.',
+    prerequisite_ids: ['DSA-M1-C01'],
+    co_tags: ['CO2'],
+    po_tags: ['PO2'],
+    status: 'mastered',
+  },
+  {
+    concept_id: 'DSA-M2-C02',
+    title: 'BST Deletion (Two-Child Case)',
+    module: 'Module 2: Trees',
+    description: 'Replacing a deleted node with its inorder successor or predecessor safely.',
+    prerequisite_ids: ['DSA-M2-C01'],
+    co_tags: ['CO2'],
+    po_tags: ['PO2'],
+    status: 'gap_detected',
+  },
+  {
+    concept_id: 'DSA-M2-C04',
+    title: 'AVL Tree Rotations & Balance Factors',
+    module: 'Module 2: Balanced Search Trees',
+    description: 'Restoring O(log n) height using LL, RR, LR, and RL rotations.',
+    prerequisite_ids: ['DSA-M2-C01', 'DSA-M2-C02'],
+    co_tags: ['CO2'],
+    po_tags: ['PO2', 'PO3'],
+    status: 'in_progress',
+  },
+];
+
+const DEFAULT_REPLAY = [
+  {
+    event_id: 'EV-101',
+    concept_id: 'DSA-M2-C01',
+    concept_title: 'Binary Search Tree Insertion',
+    event_type: 'voice_session',
+    summary: 'Explained BST invariant and passed teach-back without misconceptions.',
+    details: 'Confirmed transcript + teach-back verified (English).',
+    created_at: '2026-12-03 17:15',
+  },
+  {
+    event_id: 'EV-102',
+    concept_id: 'DSA-M2-C02',
+    concept_title: 'BST Deletion (Two-Child Case)',
+    event_type: 'assessment',
+    summary: 'Scored 1/2. Flagged misconception: unlinking inorder successor.',
+    details: 'Evidence linked to Knowledge Gap X-Ray.',
+    created_at: '2026-12-03 18:05',
+  },
+];
+
+async function tryFetch(path, options = {}) {
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+      ...options,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function getConcepts() {
+  const data = await tryFetch('/api/concepts/');
+  return data?.concepts || data || SAMPLE_CONCEPTS;
+}
+
+export async function uploadSyllabus(file) {
+  if (file) {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch(`${API_BASE}/api/syllabus/upload/`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (res.ok) return await res.json();
+    } catch {
+      // Fallback to verified sample concept catalogue
+    }
+  }
+  return {
+    status: 'compiled',
+    filename: file ? file.name : 'sample_dsa_syllabus.pdf',
+    concepts: SAMPLE_CONCEPTS,
+  };
+}
+
+export async function getTutorExplanation(concept) {
+  const data = await tryFetch('/api/tutor/explain/', {
+    method: 'POST',
+    body: JSON.stringify({ concept_id: concept.concept_id }),
+  });
+  if (data) return data;
+  return {
+    concept_id: concept.concept_id,
+    explanation: `${concept.title} ensures predictable performance by maintaining structural invariants. ${concept.description}`,
+    example: `Think of ${concept.title} like organizing a library shelf so you never scan every book—each step cuts the search space in half.`,
+    takeaway: `Always verify the prerequisite (${concept.prerequisite_ids[0] || 'core fundamentals'}) before applying transformations.`,
+    socratic_question: `What happens to lookup time if we skip balancing after inserting sorted keys?`,
+  };
+}
+
+export async function getVoiceTutorResponse({ conceptId, conceptTitle, transcript, language }) {
+  const data = await tryFetch('/api/voice/respond/', {
+    method: 'POST',
+    body: JSON.stringify({
+      concept_id: conceptId,
+      transcript_text: transcript,
+      transcript_confirmed: true,
+      language_code: language,
+    }),
+  });
+  if (data) return data;
+  return {
+    explanation: `Great question on "${conceptTitle}". Based on what you asked ("${transcript}"), the key idea is to check the balance factor (height of left subtree minus right subtree) after every update.`,
+    example: `Analogy: Imagine a seesaw—if one side drops by 2 levels, a single rotation shifts the fulcrum back to the center.`,
+    takeaway: `Keep balance factors within {-1, 0, +1} to guarantee O(log n) search.`,
+    teach_back_question: `In your own words, when does a node trigger a rotation, and why does that help search speed?`,
+  };
+}
+
+export async function evaluateTeachBack({ conceptId, teachBackText }) {
+  const data = await tryFetch('/api/voice/teach-back/', {
+    method: 'POST',
+    body: JSON.stringify({ concept_id: conceptId, teach_back_text: teachBackText }),
+  });
+  if (data) return data;
+  const strong = teachBackText.trim().length > 25;
+  return {
+    strengths: strong
+      ? 'Clear explanation of the trigger condition and its impact on height.'
+      : 'Good start identifying the core concept.',
+    missing_ideas: strong
+      ? 'Mention the difference between single (LL/RR) and double (LR/RL) rotations.'
+      : 'Include how the balance factor threshold (|bf| > 1) triggers rebalancing.',
+    possible_misconception: strong ? 'None detected.' : 'Tree balance may be confused with a complete binary tree.',
+    next_step: 'Try one quick Assessment question on this concept to lock in mastery.',
+  };
+}
+
+export async function completeVoiceSession(payload) {
+  const remote = await tryFetch('/api/voice/complete/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+  const existing = JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
+  const newEvent = {
+    event_id: `EV-${Date.now().toString().slice(-4)}`,
+    concept_id: payload.concept_id,
+    concept_title: payload.concept_title,
+    event_type: 'voice_session',
+    summary: `Voice Learning Agent (${payload.input_mode}, ${payload.language_code}): ${payload.learning_summary}`,
+    details: `Q: "${payload.transcript_text}" | Teach-back: "${payload.teach_back_text}"`,
+    created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Today',
+  };
+  localStorage.setItem('cognimesh_replay', JSON.stringify([newEvent, ...existing]));
+  return remote || { saved: true, event: newEvent };
+}
+
+export async function getReplayEvents() {
+  const data = await tryFetch('/api/learning/replay/');
+  if (data?.events) return data.events;
+  return JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
+}

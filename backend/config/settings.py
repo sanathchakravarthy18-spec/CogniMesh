@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     'syllabus',
     'app.tutor',
     'app.voice_agent',
+    'intelligence',
 ]
 
 MIDDLEWARE = [
