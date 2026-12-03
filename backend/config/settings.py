@@ -25,7 +25,7 @@ SECRET_KEY = 'django-insecure-*1ksx3l)&%fo%kuz55vtpa=)wr#jhjp5gkm1hy3ma&b%7o36&m
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 
 
 # Application definition
@@ -38,7 +38,7 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
-    'syllabus',
+    'syllabus'
 ]
 
 MIDDLEWARE = [
@@ -127,3 +127,5 @@ MAILERS = {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
     },
 }
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
