@@ -64,6 +64,19 @@ const DEFAULT_REPLAY = [
   },
 ];
 
+const LEARNER_ID_STORAGE_KEY = 'cognimesh_learner_id';
+
+export function getOrCreateLearnerId() {
+  let learnerId = localStorage.getItem(LEARNER_ID_STORAGE_KEY);
+  if (!learnerId) {
+    learnerId =
+      globalThis.crypto?.randomUUID?.() ||
+      `learner-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(LEARNER_ID_STORAGE_KEY, learnerId);
+  }
+  return learnerId;
+}
+
 async function tryFetch(path, options = {}) {
   try {
     const res = await fetch(`${API_BASE}${path}`, {
@@ -118,23 +131,14 @@ export async function getTutorExplanation(concept) {
   };
 }
 
-// ASSESSMENT: Evaluate an answer and return structured misconception analysis.
-export async function evaluateAssessmentAnswer({
-  question,
-  studentAnswer,
-  learnerLevel = 'beginner',
-}) {
+async function postAssessmentRequest(path, payload) {
   let response;
 
   try {
-    response = await fetch(`${API_BASE}/api/tutor/assessment/evaluate/`, {
+    response = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        question,
-        student_answer: studentAnswer,
-        learner_level: learnerLevel,
-      }),
+      body: JSON.stringify(payload),
     });
   } catch {
     throw new Error(
@@ -152,6 +156,65 @@ export async function evaluateAssessmentAnswer({
         `Assessment request failed (HTTP ${response.status}).`
     );
   }
+
+  return data;
+}
+
+// ASSESSMENT: Generate questions using this learner's stored performance.
+export async function generateAdaptiveAssessment({
+  studentId,
+  conceptId,
+  conceptTitle,
+  conceptDescription = '',
+  prerequisiteConcepts = [],
+  learnerLevel = 'beginner',
+  difficulty = 'easy',
+  numQuestions = 1,
+}) {
+  const data = await postAssessmentRequest(
+    '/api/tutor/assessment/generate/',
+    {
+      student_id: studentId,
+      concept_id: conceptId,
+      concept: conceptTitle,
+      concept_title: conceptTitle,
+      concept_description: conceptDescription,
+      prerequisite_concepts: prerequisiteConcepts,
+      learner_level: learnerLevel,
+      difficulty,
+      num_questions: numQuestions,
+    }
+  );
+
+  if (!Array.isArray(data.questions) || data.questions.length === 0) {
+    throw new Error('The assessment service returned no questions.');
+  }
+
+  if (!data.progress?.selected_concept) {
+    throw new Error('The assessment service returned no learner progress.');
+  }
+
+  return data;
+}
+
+// ASSESSMENT: Evaluate an answer and save its adaptive history.
+export async function evaluateAssessmentAnswer({
+  studentId,
+  conceptId,
+  question,
+  studentAnswer,
+  learnerLevel = 'beginner',
+}) {
+  const data = await postAssessmentRequest(
+    '/api/tutor/assessment/evaluate/',
+    {
+      student_id: studentId,
+      concept_id: conceptId,
+      question,
+      student_answer: studentAnswer,
+      learner_level: learnerLevel,
+    }
+  );
 
   if (
     !data.misconception_analysis ||

@@ -57,7 +57,10 @@ def generate_questions(
     learner_level="beginner",
     difficulty="easy",
     num_questions=5,
-    language="English"
+    language="English",
+    concept_description="",
+    prerequisite_concepts=None,
+    previous_performance=None,
 ):
     """Generate adaptive assessment questions using Gemini."""
 
@@ -82,15 +85,21 @@ def generate_questions(
             "Difficulty must be easy, medium, or hard."
         )
 
+    previous_performance = previous_performance or {}
+    prerequisite_concepts = prerequisite_concepts or []
+
     prompt = f"""
     You are CogniMesh's AI Assessment Generator.
 
     Generate exactly {num_questions} assessment questions.
 
     Concept: {concept}
+    Concept description: {concept_description or "Not provided"}
+    Prerequisite concepts: {json.dumps(prerequisite_concepts, ensure_ascii=False)}
     Learner level: {learner_level}
     Difficulty: {difficulty}
     Language: {language}
+    Previous performance: {json.dumps(previous_performance, ensure_ascii=False)}
 
     Requirements:
     1. Questions must test conceptual understanding.
@@ -158,18 +167,27 @@ def generate_questions(
                     f"Question {index} has an invalid format."
                 )
 
-            required_fields = [
-                "question",
-                "correct_answer",
-                "explanation",
-                "marks"
-            ]
-
-            for field in required_fields:
-                if field not in question:
+            for field in ("question", "correct_answer", "explanation"):
+                if (
+                    not isinstance(question.get(field), str)
+                    or not question[field].strip()
+                ):
                     raise ValueError(
-                        f"Question {index} is missing {field}."
+                        f"Question {index} is missing valid {field} text."
                     )
+
+            options = question.get("options")
+            if (
+                not isinstance(options, dict)
+                or set(options) != {"A", "B", "C", "D"}
+                or not all(
+                    isinstance(option, str) and option.strip()
+                    for option in options.values()
+                )
+            ):
+                raise ValueError(
+                    f"Question {index} must have four valid MCQ options."
+                )
 
             question_marks = question["marks"]
 
@@ -192,7 +210,8 @@ def generate_questions(
 
     except Exception as error:
         raise RuntimeError(
-            f"Assessment generation failed: {error}"
+            "Assessment question generation is temporarily unavailable. "
+            "Please try again."
         ) from error
 
 

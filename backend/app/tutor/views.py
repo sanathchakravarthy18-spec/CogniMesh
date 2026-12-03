@@ -9,6 +9,13 @@ from app.tutor.assessment_engine import (
     generate_questions,
     evaluate_answer,
 )
+from intelligence.adaptive_learning import (
+    get_generation_context,
+    get_assessment_progress,
+    normalize_difficulty,
+    record_assessment_attempt,
+    validate_student_id,
+)
 
 
 @api_view(["POST"])
@@ -18,27 +25,120 @@ def generate_assessment(request):
     """
 
     concept = request.data.get("concept")
-    learner_level = request.data.get("learner_level", "beginner")
-    difficulty = request.data.get("difficulty", "easy")
-    num_questions = request.data.get("num_questions", 5)
-
-    if not concept:
+    if not isinstance(concept, str) or not concept.strip():
         return Response(
             {"error": "Concept is required."},
             status=status.HTTP_400_BAD_REQUEST
         )
 
+    concept = concept.strip()
+    concept_id = request.data.get("concept_id", concept)
+    if (
+        not isinstance(concept_id, str)
+        or not concept_id.strip()
+        or len(concept_id.strip()) > 100
+    ):
+        return Response(
+            {"error": "A valid concept ID is required."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    concept_id = concept_id.strip()
+
+    learner_level = request.data.get("learner_level", "beginner")
+    if not isinstance(learner_level, str) or not learner_level.strip():
+        return Response(
+            {"error": "A valid learner level is required."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    concept_title = request.data.get("concept_title", concept)
+    concept_description = request.data.get("concept_description", "")
+    if not isinstance(concept_title, str) or not isinstance(
+        concept_description,
+        str,
+    ):
+        return Response(
+            {"error": "Concept details must be text."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    prerequisite_concepts = request.data.get("prerequisite_concepts", [])
+    if not isinstance(prerequisite_concepts, list) or not all(
+        isinstance(item, str) for item in prerequisite_concepts
+    ):
+        return Response(
+            {"error": "Prerequisite concepts must be a list of strings."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+    prerequisite_concepts = [
+        item.strip() for item in prerequisite_concepts if item.strip()
+    ][:12]
+
+    requested_difficulty = request.data.get("difficulty", "easy")
+    num_questions = request.data.get("num_questions", 5)
+
+    if isinstance(num_questions, bool) or not (
+        isinstance(num_questions, int)
+        or (
+            isinstance(num_questions, str)
+            and num_questions.isdigit()
+        )
+    ):
+        return Response(
+            {"error": "Number of questions must be an integer."},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
     try:
         num_questions = int(num_questions)
+        requested_difficulty = normalize_difficulty(requested_difficulty)
+        student_id = request.data.get("student_id")
+        progress = None
+        previous_performance = None
+        difficulty = requested_difficulty
+
+        if student_id is not None:
+            student_id = validate_student_id(student_id)
+            progress, previous_performance = get_generation_context(
+                student_id,
+                concept_id,
+            )
+            difficulty = progress["selected_concept"]["current_difficulty"]
 
         result = generate_questions(
             concept=concept,
             learner_level=learner_level,
             difficulty=difficulty,
-            num_questions=num_questions
+            num_questions=num_questions,
+            concept_description=concept_description,
+            prerequisite_concepts=prerequisite_concepts,
+            previous_performance=previous_performance,
         )
 
-        return Response(result, status=status.HTTP_200_OK)
+        for index, question in enumerate(result["questions"], start=1):
+            question["question_id"] = (
+                f"{concept_id}-Q{question.get('question_number', index)}"
+            )
+            question["concept_id"] = concept_id
+            question["concept_title"] = concept_title
+            question["difficulty"] = difficulty
+            question["prerequisite_concepts"] = prerequisite_concepts
+
+        return Response(
+            {
+                **result,
+                "concept_id": concept_id,
+                "concept_title": concept_title,
+                "current_difficulty": difficulty,
+                "progress": progress,
+                "recommendation": (
+                    progress["selected_concept"]["recommendation"]
+                    if progress
+                    else None
+                ),
+            },
+            status=status.HTTP_200_OK
+        )
 
     except (ValueError, TypeError) as error:
         return Response(
@@ -46,9 +146,15 @@ def generate_assessment(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    except Exception as error:
+    except RuntimeError as error:
         return Response(
-            {"error": f"Assessment generation failed: {error}"},
+            {"error": str(error)},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+
+    except Exception:
+        return Response(
+            {"error": "Assessment generation failed. Please try again."},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -62,6 +168,8 @@ def evaluate_assessment(request):
     question = request.data.get("question")
     student_answer = request.data.get("student_answer")
     learner_level = request.data.get("learner_level", "beginner")
+    student_id = request.data.get("student_id")
+    concept_id = request.data.get("concept_id")
 
     if not question or not isinstance(question, dict):
         return Response(
@@ -81,6 +189,31 @@ def evaluate_assessment(request):
             student_answer=student_answer,
             learner_level=learner_level
         )
+
+        if student_id is not None:
+            student_id = validate_student_id(student_id)
+            concept_id = concept_id or question.get("concept_id")
+            concept_id = concept_id or question.get("concept_tested")
+            if not isinstance(concept_id, str) or not concept_id.strip():
+                return Response(
+                    {"error": "A concept ID is required for adaptive history."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            adaptive_result = record_assessment_attempt(
+                student_id=student_id,
+                concept_id=concept_id,
+                question=question,
+                student_answer=student_answer,
+                evaluation=result,
+                prerequisite_concepts=question.get(
+                    "prerequisite_concepts",
+                    [],
+                ),
+            )
+            result["next_difficulty"] = adaptive_result["next_difficulty"]
+            result["recommendation"] = adaptive_result["recommendation"]
+            result["progress"] = adaptive_result["progress"]
 
         return Response(result, status=status.HTTP_200_OK)
 
