@@ -4,7 +4,11 @@ import json
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from rest_framework import status
 
+from app.tutor.voice_learning_agent import process_voice_question
 from app.tutor.assessment_engine import (
     generate_questions,
     evaluate_answer,
@@ -93,5 +97,31 @@ def evaluate_assessment(request):
     except Exception as error:
         return Response(
             {"error": f"Assessment evaluation failed: {error}"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+@api_view(["POST"])
+def voice_learning(request):
+    transcript = request.data.get("transcript", "")
+    learner_level = request.data.get("learner_level", "beginner")
+    language = request.data.get("language", "English")
+
+    try:
+        result = process_voice_question(
+            transcript=transcript,
+            learner_level=learner_level,
+            language=language
+        )
+        return Response(result, status=status.HTTP_200_OK)
+
+    except ValueError as error:
+        return Response(
+            {"success": False, "error": str(error)},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    except Exception as error:
+        return Response(
+            {"success": False, "error": str(error)},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
