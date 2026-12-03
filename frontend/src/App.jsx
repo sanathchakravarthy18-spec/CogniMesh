@@ -3,6 +3,7 @@ import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
 import StudentDashboard from './pages/StudentDashboard';
 import FacultyDashboard from './pages/FacultyDashboard';
+import SyllabusUpload from './pages/SyllabusUpload';
 
 function Placeholder({ title }) {
   return (
@@ -24,7 +25,7 @@ export default function App() {
             <Routes>
               <Route path="/" element={<StudentDashboard />} />
               <Route path="/faculty" element={<FacultyDashboard />} />
-              <Route path="/syllabus" element={<Placeholder title="Syllabus Upload" />} />
+              <Route path="/syllabus" element={<SyllabusUpload />} />
               <Route path="/studio" element={<Placeholder title="Learning Studio & Concept Graph" />} />
               <Route path="/assessment" element={<Placeholder title="Assessment" />} />
               <Route path="/voice" element={<Placeholder title="Voice Learning Agent" />} />
