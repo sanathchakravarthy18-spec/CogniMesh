@@ -1,6 +1,8 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Sidebar from './components/Sidebar';
+import StudentDashboard from './pages/StudentDashboard';
+import FacultyDashboard from './pages/FacultyDashboard';
 
 function Placeholder({ title }) {
   return (
@@ -18,10 +20,10 @@ export default function App() {
         <Navbar />
         <div className="flex flex-1">
           <Sidebar />
-          <main className="flex-1 bg-slate-50/50">
+          <main className="flex-1 bg-slate-50/70">
             <Routes>
-              <Route path="/" element={<Placeholder title="Student Dashboard" />} />
-              <Route path="/faculty" element={<Placeholder title="Faculty Dashboard" />} />
+              <Route path="/" element={<StudentDashboard />} />
+              <Route path="/faculty" element={<FacultyDashboard />} />
               <Route path="/syllabus" element={<Placeholder title="Syllabus Upload" />} />
               <Route path="/studio" element={<Placeholder title="Learning Studio & Concept Graph" />} />
               <Route path="/assessment" element={<Placeholder title="Assessment" />} />
