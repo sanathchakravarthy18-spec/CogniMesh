@@ -18,3 +18,4 @@ staticfiles/
 
 # IDE
 .vscode/
+/backend/media/
