@@ -4,15 +4,11 @@ import Sidebar from './components/Sidebar';
 import StudentDashboard from './pages/StudentDashboard';
 import FacultyDashboard from './pages/FacultyDashboard';
 import SyllabusUpload from './pages/SyllabusUpload';
-
-function Placeholder({ title }) {
-  return (
-    <div className="p-6">
-      <h1 className="text-2xl font-semibold text-slate-800">{title}</h1>
-      <p className="mt-2 text-slate-600">Module ready for implementation.</p>
-    </div>
-  );
-}
+import LearningStudio from './pages/LearningStudio';
+import Assessment from './pages/Assessment';
+import VoiceLearningAgent from './pages/VoiceLearningAgent';
+import CognitiveReplay from './pages/CognitiveReplay';
+import SkillPassport from './pages/SkillPassport';
 
 export default function App() {
   return (
@@ -26,11 +22,11 @@ export default function App() {
               <Route path="/" element={<StudentDashboard />} />
               <Route path="/faculty" element={<FacultyDashboard />} />
               <Route path="/syllabus" element={<SyllabusUpload />} />
-              <Route path="/studio" element={<Placeholder title="Learning Studio & Concept Graph" />} />
-              <Route path="/assessment" element={<Placeholder title="Assessment" />} />
-              <Route path="/voice" element={<Placeholder title="Voice Learning Agent" />} />
-              <Route path="/replay" element={<Placeholder title="Cognitive Replay" />} />
-              <Route path="/passport" element={<Placeholder title="Skill Passport" />} />
+              <Route path="/studio" element={<LearningStudio />} />
+              <Route path="/assessment" element={<Assessment />} />
+              <Route path="/voice" element={<VoiceLearningAgent />} />
+              <Route path="/replay" element={<CognitiveReplay />} />
+              <Route path="/passport" element={<SkillPassport />} />
             </Routes>
           </main>
         </div>
