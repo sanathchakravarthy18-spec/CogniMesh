@@ -1,3 +1,4 @@
+
 from django.urls import path
 from app.tutor import views
 
@@ -16,5 +17,10 @@ urlpatterns = [
         "voice/ask/",
         views.voice_learning,
         name="voice_learning"
+    ),
+    path(
+        "socratic/follow-up/",
+        views.socratic_follow_up,
+        name="socratic_follow_up"
     ),
 ]

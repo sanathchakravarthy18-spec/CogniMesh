@@ -1,17 +1,25 @@
-
-from django.contrib import admin
-from django.urls import include, path
-from django.shortcuts import redirect
-
-
-def frontend(request):
-    return redirect("http://127.0.0.1:5173/")
-
+from django.urls import path
+from app.tutor import views
 
 urlpatterns = [
-    path("", frontend, name="frontend"),
-    path("admin/", admin.site.urls),
-    path("api/syllabus/", include("syllabus.urls")),
-    path("api/tutor/", include("app.tutor.urls")),
-    path("api/", include("intelligence.urls")),
+    path(
+        "assessment/generate/",
+        views.generate_assessment,
+        name="generate_assessment"
+    ),
+    path(
+        "assessment/evaluate/",
+        views.evaluate_assessment,
+        name="evaluate_assessment"
+    ),
+    path(
+        "voice/ask/",
+        views.voice_learning,
+        name="voice_learning"
+    ),
+    path(
+        "socratic/follow-up/",
+        views.socratic_follow_up,
+        name="socratic_follow_up"
+    ),
 ]
