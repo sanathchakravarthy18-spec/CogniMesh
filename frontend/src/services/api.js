@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_BASE = 'http://127.0.0.1:8000';
 
 const SAMPLE_CONCEPTS = [
   {
@@ -118,23 +118,33 @@ export async function getTutorExplanation(concept) {
   };
 }
 
-export async function getVoiceTutorResponse({ conceptId, conceptTitle, transcript, language }) {
-  const data = await tryFetch('/api/voice/respond/', {
+export async function getVoiceTutorResponse({ transcript, language }) {
+  const languageNames = {
+    'en-IN': 'English',
+    'kn-IN': 'Kannada',
+    'hi-IN': 'Hindi',
+  };
+
+  const data = await tryFetch('/api/tutor/voice/ask/', {
     method: 'POST',
     body: JSON.stringify({
-      concept_id: conceptId,
-      transcript_text: transcript,
-      transcript_confirmed: true,
-      language_code: language,
+      transcript,
+      learner_level: 'beginner',
+      language: languageNames[language] || 'English',
     }),
   });
-  if (data) return data;
-  return {
-    explanation: `Great question on "${conceptTitle}". Based on what you asked ("${transcript}"), the key idea is to check the balance factor (height of left subtree minus right subtree) after every update.`,
-    example: `Analogy: Imagine a seesaw—if one side drops by 2 levels, a single rotation shifts the fulcrum back to the center.`,
-    takeaway: `Keep balance factors within {-1, 0, +1} to guarantee O(log n) search.`,
-    teach_back_question: `In your own words, when does a node trigger a rotation, and why does that help search speed?`,
-  };
+
+  if (!data) {
+    throw new Error(
+      'Could not connect to the AI Voice Tutor. Check that Django is running.'
+    );
+  }
+
+  if (data.success === false) {
+    throw new Error(data.error || 'Voice request failed.');
+  }
+
+  return data;
 }
 
 export async function evaluateTeachBack({ conceptId, teachBackText }) {
