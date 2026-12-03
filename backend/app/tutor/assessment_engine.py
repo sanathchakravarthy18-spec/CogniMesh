@@ -3,6 +3,7 @@ import json
 import re
 
 from app.tutor.tutor_agent import client, MODEL
+from app.tutor.misconception_detector import detect_misconception
 
 
 # --------------------------------------------------
@@ -17,7 +18,6 @@ def _parse_json_response(response_text):
 
     cleaned_text = response_text.strip()
 
-    # Remove Markdown code fences if Gemini adds them.
     cleaned_text = re.sub(
         r"^```(?:json)?\s*",
         "",
@@ -32,7 +32,12 @@ def _parse_json_response(response_text):
     )
 
     try:
-        return json.loads(cleaned_text)
+        result = json.loads(cleaned_text)
+
+        if not isinstance(result, dict):
+            raise ValueError("AI response must be a JSON object.")
+
+        return result
 
     except json.JSONDecodeError as error:
         raise ValueError(
@@ -53,16 +58,26 @@ def generate_questions(
 ):
     """Generate adaptive assessment questions using Gemini."""
 
-    if not concept or not concept.strip():
+    if not isinstance(concept, str) or not concept.strip():
         raise ValueError("Please provide a concept.")
 
-    if not isinstance(num_questions, int) or not 1 <= num_questions <= 10:
-        raise ValueError("Number of questions must be between 1 and 10.")
+    if (
+        isinstance(num_questions, bool)
+        or not isinstance(num_questions, int)
+        or not 1 <= num_questions <= 10
+    ):
+        raise ValueError(
+            "Number of questions must be between 1 and 10."
+        )
+
+    difficulty = difficulty.lower()
 
     allowed_difficulties = ["easy", "medium", "hard"]
 
-    if difficulty.lower() not in allowed_difficulties:
-        raise ValueError("Difficulty must be easy, medium, or hard.")
+    if difficulty not in allowed_difficulties:
+        raise ValueError(
+            "Difficulty must be easy, medium, or hard."
+        )
 
     prompt = f"""
     You are CogniMesh's AI Assessment Generator.
@@ -84,7 +99,7 @@ def generate_questions(
     7. Assign marks to every question.
     8. Keep questions relevant to the given concept.
 
-    Return ONLY valid JSON in this structure:
+    Return ONLY valid JSON:
 
     {{
         "concept": "{concept}",
@@ -123,7 +138,9 @@ def generate_questions(
         questions = result.get("questions")
 
         if not isinstance(questions, list):
-            raise ValueError("AI did not return a valid question list.")
+            raise ValueError(
+                "AI did not return a valid question list."
+            )
 
         if len(questions) != num_questions:
             raise ValueError(
@@ -134,7 +151,9 @@ def generate_questions(
         for index, question in enumerate(questions, start=1):
 
             if not isinstance(question, dict):
-                raise ValueError("Invalid question format.")
+                raise ValueError(
+                    f"Question {index} has an invalid format."
+                )
 
             required_fields = [
                 "question",
@@ -149,10 +168,22 @@ def generate_questions(
                         f"Question {index} is missing {field}."
                     )
 
-            question["difficulty"] = difficulty.lower()
+            question_marks = question["marks"]
+
+            if (
+                isinstance(question_marks, bool)
+                or not isinstance(question_marks, (int, float))
+                or question_marks <= 0
+            ):
+                raise ValueError(
+                    f"Question {index} has invalid marks."
+                )
+
+            question["difficulty"] = difficulty
+            question.setdefault("concept_tested", concept)
 
         result["concept"] = concept
-        result["difficulty"] = difficulty.lower()
+        result["difficulty"] = difficulty
 
         return result
 
@@ -175,10 +206,17 @@ def evaluate_answer(
     """Evaluate a student's answer using Gemini."""
 
     if not isinstance(question, dict):
-        raise ValueError("Please provide a valid question.")
+        raise ValueError(
+            "Please provide a valid question."
+        )
 
-    if not isinstance(student_answer, str) or not student_answer.strip():
-        raise ValueError("Please provide the student's answer.")
+    if (
+        not isinstance(student_answer, str)
+        or not student_answer.strip()
+    ):
+        raise ValueError(
+            "Please provide the student's answer."
+        )
 
     question_text = question.get("question", "")
     correct_answer = question.get("correct_answer", "")
@@ -186,14 +224,18 @@ def evaluate_answer(
     max_marks = question.get("marks", 2)
 
     if not question_text or not correct_answer:
-        raise ValueError("Question or correct answer is missing.")
+        raise ValueError(
+            "Question or correct answer is missing."
+        )
 
     if (
         isinstance(max_marks, bool)
         or not isinstance(max_marks, (int, float))
         or max_marks <= 0
     ):
-        raise ValueError("Question marks must be a positive number.")
+        raise ValueError(
+            "Question marks must be a positive number."
+        )
 
     prompt = f"""
     You are CogniMesh's AI Assessment Evaluator.
@@ -230,7 +272,7 @@ def evaluate_answer(
         "improvement_tip": "One practical improvement tip"
     }}
 
-    Do not include Markdown outside the JSON.
+    Do not include Markdown outside JSON.
     """
 
     try:
@@ -247,37 +289,95 @@ def evaluate_answer(
             isinstance(marks, bool)
             or not isinstance(marks, (int, float))
         ):
-            raise ValueError("AI returned invalid marks.")
+            raise ValueError(
+                "AI returned invalid marks."
+            )
 
         if not 0 <= marks <= max_marks:
-            raise ValueError("AI returned marks outside the allowed range.")
+            raise ValueError(
+                "AI returned marks outside the allowed range."
+            )
 
         percentage = (marks / max_marks) * 100
+
+        # ------------------------------------------
+        # ADAPTIVE DIFFICULTY ENGINE
+        # ------------------------------------------
 
         current_difficulty = question.get(
             "difficulty", "easy"
         ).lower()
 
+        if current_difficulty not in ["easy", "medium", "hard"]:
+            current_difficulty = "easy"
+
         if percentage >= 80:
+
             next_difficulty = {
                 "easy": "medium",
                 "medium": "hard",
                 "hard": "hard"
-            }.get(current_difficulty, "medium")
+            }[current_difficulty]
 
         elif percentage < 40:
+
             next_difficulty = {
                 "hard": "medium",
                 "medium": "easy",
                 "easy": "easy"
-            }.get(current_difficulty, "easy")
+            }[current_difficulty]
 
         else:
             next_difficulty = current_difficulty
 
         evaluation["max_marks"] = max_marks
         evaluation["next_difficulty"] = next_difficulty
-        evaluation["score_percentage"] = round(percentage, 2)
+        evaluation["score_percentage"] = round(
+            percentage, 2
+        )
+
+        # ------------------------------------------
+        # AUTOMATIC MISCONCEPTION DETECTION
+        # ------------------------------------------
+
+        if evaluation.get("status") in [
+            "incorrect",
+            "partially_correct"
+        ]:
+
+            try:
+                misconception_result = detect_misconception(
+                    concept=question.get(
+                        "concept_tested",
+                        question_text
+                    ),
+                    question=question_text,
+                    correct_answer=correct_answer,
+                    student_answer=student_answer,
+                    evaluation_feedback=evaluation.get(
+                        "feedback", ""
+                    )
+                )
+
+                evaluation["misconception_analysis"] = (
+                    misconception_result
+                )
+
+            except Exception as misconception_error:
+
+                # Keep the assessment result even if
+                # misconception detection fails.
+                evaluation["misconception_analysis"] = (
+                    "Misconception detection unavailable: "
+                    f"{misconception_error}"
+                )
+
+        else:
+
+            evaluation["misconception_analysis"] = (
+                "No misconception analysis needed. "
+                "Answer is correct."
+            )
 
         return evaluation
 
