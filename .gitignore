@@ -3,19 +3,23 @@
 __pycache__/
 *.py[cod]
 *.pyd
+*.pyc
 
-# Virtual environment
-venv/
+# Virtual environments
 .venv/
+venv/
+
+# Environment variables and secrets
+.env
+*.env
 
 # Django
 db.sqlite3
 media/
 staticfiles/
 
-# Environment variables
-.env
-
 # IDE
 .vscode/
-/backend/media/
+
+# Logs
+*.log
