@@ -11,7 +11,7 @@ export default function SyllabusUpload() {
 
   const handleCompile = async (useSample = false) => {
     setLoading(true);
-    const data = await uploadSyllabus(useSample ? null : file);
+    const data = await uploadSyllabus(useSample ? null : file, { forceSample: useSample });
     setResult(data);
     setLoading(false);
   };
@@ -23,10 +23,10 @@ export default function SyllabusUpload() {
           Syllabus Compiler
         </span>
         <h1 className="text-2xl font-bold text-slate-900 mt-1">
-          Compile Syllabus PDF into Concept Graph
+          Compile Syllabus or Deck into Concept Graph
         </h1>
         <p className="text-sm text-slate-500 mt-0.5">
-          Extracts modules, stable concept IDs, prerequisite links, and CO/PO tags.
+          Extracts modules, concept IDs, prerequisite links, and CO/PO tags.
         </p>
       </div>
 
@@ -34,12 +34,14 @@ export default function SyllabusUpload() {
         <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-8 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30 transition">
           <FileUp className="w-8 h-8 text-indigo-500 mb-2" />
           <span className="text-sm font-medium text-slate-700">
-            {file ? file.name : 'Click to select a Syllabus PDF'}
+            {file ? file.name : 'Click to select a PPTX, PPT, PDF, or TXT file'}
           </span>
-          <span className="text-xs text-slate-400 mt-1">PDF up to 10MB</span>
+          <span className="text-xs text-slate-400 mt-1">
+            PPTX, PPT, PDF, TXT, MD
+          </span>
           <input
             type="file"
-            accept=".pdf"
+            accept=".pptx,.ppt,.pdf,.txt,.md"
             className="hidden"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
           />
@@ -51,7 +53,7 @@ export default function SyllabusUpload() {
             disabled={!file || loading}
             className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
           >
-            {loading ? 'Compiling...' : 'Compile Uploaded PDF'}
+            {loading ? 'Compiling...' : 'Compile Uploaded File'}
           </button>
 
           <button
