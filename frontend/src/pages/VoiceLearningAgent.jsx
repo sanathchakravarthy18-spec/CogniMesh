@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Mic, Square, XCircle, Send, CheckCircle2, Keyboard } from 'lucide-react';
+import {
+  Mic,
+  Square,
+  XCircle,
+  Send,
+  CheckCircle2,
+  Keyboard,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import {
   getConcepts,
   getVoiceTutorResponse,
@@ -12,7 +21,7 @@ export default function VoiceLearningAgent() {
   const [concepts, setConcepts] = useState([]);
   const [conceptId, setConceptId] = useState('DSA-M2-C04');
   const [language, setLanguage] = useState('en-IN');
-  const [status, setStatus] = useState('idle'); // idle | listening | transcript_review | teach_back_pending | completed | cancelled
+  const [status, setStatus] = useState('idle');
   const [inputMode, setInputMode] = useState('voice');
   const [transcript, setTranscript] = useState('');
   const [tutorReply, setTutorReply] = useState(null);
@@ -132,35 +141,34 @@ export default function VoiceLearningAgent() {
   };
 
   return (
-    <div className="p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
-      <div className="border-b border-slate-200 pb-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
+      {/* Dark-Indigo Studio Hero Banner */}
+      <div className="rounded-2xl bg-gradient-to-r from-[#0F172A] via-[#312E81] to-[#4F46E5] text-white p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
-            Voice Learning Agent · Learning Companion
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-200">
+            <ShieldCheck className="w-3.5 h-3.5" /> Explicit Mic Consent · Zero Raw Audio Stored
           </span>
-          <h1 className="text-2xl font-bold text-slate-900 mt-1">
-            Conversational Concept Walkthrough & Teach-Back
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            No background recording · Raw audio is not stored · Typed fallback always available
+          <h1 className="text-2xl font-bold mt-1">Voice Learning Agent</h1>
+          <p className="text-xs text-indigo-100/80 mt-0.5">
+            Conversational concept walkthrough, editable transcript confirmation, and teach-back evaluation.
           </p>
         </div>
-        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+        <span className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/15 border border-white/20">
           State: {status}
         </span>
       </div>
 
-      {/* Controls */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-2xs">
+      {/* Session Controls Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-2xs">
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
               Target Concept
             </label>
             <select
               value={conceptId}
               onChange={(e) => setConceptId(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             >
               {concepts.map((c) => (
                 <option key={c.concept_id} value={c.concept_id}>
@@ -170,13 +178,13 @@ export default function VoiceLearningAgent() {
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
+            <label className="block text-xs font-semibold text-slate-600 mb-1.5">
               Configured Language
             </label>
             <select
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             >
               <option value="en-IN">English (India)</option>
               <option value="kn-IN">Kannada (Configured)</option>
@@ -189,14 +197,14 @@ export default function VoiceLearningAgent() {
           {status !== 'listening' ? (
             <button
               onClick={handleStartVoice}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-semibold shadow-sm hover:opacity-95 transition"
             >
               <Mic className="w-4 h-4" /> Start Voice Session
             </button>
           ) : (
             <button
               onClick={handleStopMic}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 text-white text-sm font-medium hover:bg-rose-700"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition"
             >
               <Square className="w-4 h-4" /> Stop Recording
             </button>
@@ -204,7 +212,7 @@ export default function VoiceLearningAgent() {
 
           <button
             onClick={handleSwitchToTyped}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition"
           >
             <Keyboard className="w-4 h-4" /> Use Typed Input
           </button>
@@ -212,7 +220,7 @@ export default function VoiceLearningAgent() {
           {status !== 'idle' && status !== 'completed' && (
             <button
               onClick={handleCancel}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-rose-600 text-sm font-medium hover:bg-rose-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-rose-600 text-xs font-semibold hover:bg-rose-50 transition"
             >
               <XCircle className="w-4 h-4" /> Cancel Session
             </button>
@@ -220,18 +228,18 @@ export default function VoiceLearningAgent() {
         </div>
 
         {status === 'listening' && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm font-medium">
+          <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse" />
             Microphone Active — Listening... Speak your question, then click Stop.
           </div>
         )}
 
-        {micError && <p className="text-xs text-amber-700">{micError}</p>}
+        {micError && <p className="text-xs text-amber-700 font-medium">{micError}</p>}
       </div>
 
-      {/* Transcript Review & Confirmation */}
+      {/* Step 1: Transcript Review */}
       {(status === 'transcript_review' || status === 'listening' || tutorReply) && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3 shadow-2xs">
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-3 shadow-2xs">
           <label className="block text-sm font-bold text-slate-900">
             1. Review & Confirm Your Question ({inputMode === 'voice' ? 'Editable Transcript' : 'Typed Mode'})
           </label>
@@ -240,13 +248,13 @@ export default function VoiceLearningAgent() {
             value={transcript}
             onChange={(e) => setTranscript(e.target.value)}
             placeholder="Ask your question about this concept..."
-            className="w-full rounded-lg border border-slate-300 p-3 text-sm"
+            className="w-full rounded-xl border border-slate-200 p-3.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
           />
           {!tutorReply && (
             <button
               onClick={handleConfirmTranscript}
               disabled={!transcript.trim()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 transition"
             >
               <Send className="w-4 h-4" /> Confirm & Ask Tutor
             </button>
@@ -254,17 +262,17 @@ export default function VoiceLearningAgent() {
         </div>
       )}
 
-      {/* Tutor Explanation + Teach-Back */}
+      {/* Step 2: Tutor Reply & Teach-Back */}
       {tutorReply && (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-2xs">
-          <h2 className="text-sm font-bold text-indigo-700 uppercase">
-            2. AI Tutor Response & Teach-Back Prompt
-          </h2>
-          <p className="text-sm text-slate-800">{tutorReply.explanation}</p>
-          <div className="p-3 rounded-lg bg-indigo-50/70 border border-indigo-200 text-sm text-slate-800">
-            <strong>Example:</strong> {tutorReply.example}
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-2xs">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-600">
+            <Sparkles className="w-4 h-4" /> 2. AI Tutor Response & Teach-Back Prompt
           </div>
-          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-slate-900">
+          <p className="text-sm text-slate-800 leading-relaxed">{tutorReply.explanation}</p>
+          <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80 text-sm text-slate-800">
+            <strong>Analogy:</strong> {tutorReply.example}
+          </div>
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-slate-900">
             <strong>Teach-Back Question:</strong> {tutorReply.teach_back_question}
           </div>
 
@@ -272,15 +280,15 @@ export default function VoiceLearningAgent() {
             rows={3}
             value={teachBack}
             onChange={(e) => setTeachBack(e.target.value)}
-            placeholder="Explain this idea in your own words..."
-            className="w-full rounded-lg border border-slate-300 p-3 text-sm"
+            placeholder="Explain this idea back in your own words..."
+            className="w-full rounded-xl border border-slate-200 p-3.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
           />
 
           {!evaluation && (
             <button
               onClick={handleSubmitTeachBack}
               disabled={!teachBack.trim()}
-              className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
+              className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 transition"
             >
               Submit Teach-Back & Save Session
             </button>
@@ -288,13 +296,13 @@ export default function VoiceLearningAgent() {
         </div>
       )}
 
-      {/* Evaluation & Persistence Confirmation */}
+      {/* Step 3: Evaluation & Persistence */}
       {evaluation && (
-        <div className="bg-white border border-emerald-200 rounded-xl p-5 space-y-3 shadow-2xs">
+        <div className="bg-white rounded-2xl border border-emerald-200 p-6 space-y-3 shadow-2xs">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900">3. Teach-Back Evaluation</h3>
             {savedConfirmed && (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
                 <CheckCircle2 className="w-4 h-4" /> Saved to Cognitive Replay
               </span>
             )}
@@ -307,7 +315,7 @@ export default function VoiceLearningAgent() {
           </ul>
           <button
             onClick={() => navigate('/replay')}
-            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800"
+            className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition"
           >
             View in Cognitive Replay
           </button>
