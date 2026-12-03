@@ -1,11 +1,13 @@
 
 import uuid
 from django.db import models
+from django.core.exceptions import ValidationError
 
-
+from .graph_validator import validate_concept_graph
 class Syllabus(models.Model):
     title = models.CharField(max_length=255)
     pdf_file = models.FileField(upload_to="syllabi/")
+    extracted_text = models.TextField(blank=True)
     status = models.CharField(max_length=30, default="uploaded")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -73,3 +75,35 @@ class ConceptPrerequisite(models.Model):
 
     def __str__(self):
         return f"{self.prerequisite} -> {self.concept}"
+    def clean(self):
+        super().clean()
+
+        concept_ids = list(
+            Concept.objects.values_list("concept_id", flat=True)
+        )
+
+        relationships = list(
+            ConceptPrerequisite.objects.exclude(
+                pk=self.pk
+            ).values_list(
+                "prerequisite__concept_id",
+                "concept__concept_id"
+            )
+        )
+
+        relationships.append((
+            self.prerequisite.concept_id,
+            self.concept.concept_id
+        ))
+
+        try:
+            validate_concept_graph(
+                concept_ids,
+                relationships
+            )
+        except ValueError as error:
+            raise ValidationError(str(error))
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)

@@ -1,12 +1,17 @@
 from rest_framework import serializers
 from .models import Syllabus, Module, Concept
+from .models import ConceptPrerequisite
 
 
 class ConceptSerializer(serializers.ModelSerializer):
     class Meta:
         model = Concept
         fields = "__all__"
-
+        
+class ConceptPrerequisiteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConceptPrerequisite
+        fields = "__all__"
 
 class ModuleSerializer(serializers.ModelSerializer):
     concepts = ConceptSerializer(many=True, read_only=True)

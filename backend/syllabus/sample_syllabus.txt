@@ -1,0 +1,19 @@
+SUBJECT: Engineering Mechanics
+
+MODULE 1: Force Systems
+- Introduction to mechanics
+- Types of forces
+- Resolution of forces
+- Equilibrium of coplanar force systems
+
+MODULE 2: Friction
+- Laws of friction
+- Coefficient of friction
+- Angle of friction
+- Applications of friction
+
+MODULE 3: Beams
+- Types of beams
+- Types of supports
+- Types of loads
+- Shear force and bending moment
