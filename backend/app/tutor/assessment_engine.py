@@ -3,7 +3,10 @@ import json
 import re
 
 from app.tutor.tutor_agent import client, MODEL
-from app.tutor.misconception_detector import detect_misconception
+from app.tutor.misconception_detector import (
+    build_no_misconception_analysis,
+    detect_misconception,
+)
 
 
 # --------------------------------------------------
@@ -281,7 +284,19 @@ def evaluate_answer(
             contents=prompt
         )
 
-        evaluation = _parse_json_response(response.text)
+        try:
+            evaluation = _parse_json_response(response.text)
+        except ValueError as error:
+            raise RuntimeError(
+                "The AI returned an invalid assessment response. Please try again."
+            ) from error
+
+        if evaluation.get("status") not in [
+            "correct",
+            "partially_correct",
+            "incorrect",
+        ]:
+            raise RuntimeError("The AI returned an invalid answer status.")
 
         marks = evaluation.get("marks_awarded")
 
@@ -289,13 +304,13 @@ def evaluate_answer(
             isinstance(marks, bool)
             or not isinstance(marks, (int, float))
         ):
-            raise ValueError(
-                "AI returned invalid marks."
+            raise RuntimeError(
+                "The AI returned invalid marks. Please try again."
             )
 
         if not 0 <= marks <= max_marks:
-            raise ValueError(
-                "AI returned marks outside the allowed range."
+            raise RuntimeError(
+                "The AI returned marks outside the allowed range."
             )
 
         percentage = (marks / max_marks) * 100
@@ -304,9 +319,10 @@ def evaluate_answer(
         # ADAPTIVE DIFFICULTY ENGINE
         # ------------------------------------------
 
-        current_difficulty = question.get(
-            "difficulty", "easy"
-        ).lower()
+        current_difficulty = question.get("difficulty", "easy")
+        if not isinstance(current_difficulty, str):
+            current_difficulty = "easy"
+        current_difficulty = current_difficulty.lower()
 
         if current_difficulty not in ["easy", "medium", "hard"]:
             current_difficulty = "easy"
@@ -340,48 +356,29 @@ def evaluate_answer(
         # AUTOMATIC MISCONCEPTION DETECTION
         # ------------------------------------------
 
-        if evaluation.get("status") in [
+        if evaluation["status"] in [
             "incorrect",
             "partially_correct"
         ]:
-
-            try:
-                misconception_result = detect_misconception(
-                    concept=question.get(
-                        "concept_tested",
-                        question_text
-                    ),
-                    question=question_text,
-                    correct_answer=correct_answer,
-                    student_answer=student_answer,
-                    evaluation_feedback=evaluation.get(
-                        "feedback", ""
-                    )
-                )
-
-                evaluation["misconception_analysis"] = (
-                    misconception_result
-                )
-
-            except Exception as misconception_error:
-
-                # Keep the assessment result even if
-                # misconception detection fails.
-                evaluation["misconception_analysis"] = (
-                    "Misconception detection unavailable: "
-                    f"{misconception_error}"
-                )
-
+            evaluation["misconception_analysis"] = detect_misconception(
+                concept=question.get("concept_tested", question_text),
+                question=question_text,
+                correct_answer=correct_answer,
+                student_answer=student_answer,
+                evaluation_feedback=evaluation.get("feedback", ""),
+            )
         else:
-
             evaluation["misconception_analysis"] = (
-                "No misconception analysis needed. "
-                "Answer is correct."
+                build_no_misconception_analysis(
+                    correct_mental_model=explanation,
+                )
             )
 
         return evaluation
 
+    except (ValueError, TypeError):
+        raise
     except Exception as error:
         raise RuntimeError(
-            f"Assessment evaluation failed: {error}"
+            "Assessment evaluation is temporarily unavailable. Please try again."
         ) from error

@@ -118,6 +118,54 @@ export async function getTutorExplanation(concept) {
   };
 }
 
+// ASSESSMENT: Evaluate an answer and return structured misconception analysis.
+export async function evaluateAssessmentAnswer({
+  question,
+  studentAnswer,
+  learnerLevel = 'beginner',
+}) {
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE}/api/tutor/assessment/evaluate/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        question,
+        student_answer: studentAnswer,
+        learner_level: learnerLevel,
+      }),
+    });
+  } catch {
+    throw new Error(
+      'Could not connect to the assessment service. Check that Django is running.'
+    );
+  }
+
+  const parsedData = await response.json().catch(() => ({}));
+  const data = parsedData && typeof parsedData === 'object' ? parsedData : {};
+
+  if (!response.ok) {
+    throw new Error(
+      data.error ||
+        data.detail ||
+        `Assessment request failed (HTTP ${response.status}).`
+    );
+  }
+
+  if (
+    !data.misconception_analysis ||
+    typeof data.misconception_analysis !== 'object' ||
+    Array.isArray(data.misconception_analysis)
+  ) {
+    throw new Error(
+      'The assessment service returned no misconception analysis.'
+    );
+  }
+
+  return data;
+}
+
 export async function getVoiceTutorResponse({ transcript, language }) {
   const languageNames = {
     'en-IN': 'English',

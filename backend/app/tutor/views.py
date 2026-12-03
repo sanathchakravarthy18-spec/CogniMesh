@@ -69,7 +69,7 @@ def evaluate_assessment(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if not student_answer:
+    if not isinstance(student_answer, str) or not student_answer.strip():
         return Response(
             {"error": "Student answer is required."},
             status=status.HTTP_400_BAD_REQUEST
@@ -84,15 +84,21 @@ def evaluate_assessment(request):
 
         return Response(result, status=status.HTTP_200_OK)
 
-    except ValueError as error:
+    except RuntimeError as error:
+        return Response(
+            {"error": str(error)},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+
+    except (ValueError, TypeError) as error:
         return Response(
             {"error": str(error)},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    except Exception as error:
+    except Exception:
         return Response(
-            {"error": f"Assessment evaluation failed: {error}"},
+            {"error": "Assessment evaluation failed. Please try again."},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
