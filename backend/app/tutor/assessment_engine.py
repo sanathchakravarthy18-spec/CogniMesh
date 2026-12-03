@@ -1,4 +1,3 @@
-
 import json
 import re
 
@@ -54,7 +53,8 @@ def generate_questions(
     learner_level="beginner",
     difficulty="easy",
     num_questions=5,
-    language="English"
+    language="English",
+    context="",
 ):
     """Generate adaptive assessment questions using Gemini."""
 
@@ -88,6 +88,7 @@ def generate_questions(
     Learner level: {learner_level}
     Difficulty: {difficulty}
     Language: {language}
+    Context: {context}
 
     Requirements:
     1. Questions must test conceptual understanding.
@@ -98,6 +99,9 @@ def generate_questions(
     6. Include a short explanation.
     7. Assign marks to every question.
     8. Keep questions relevant to the given concept.
+    9. Use a different correct option letter for each question whenever possible.
+    10. Set correct_answer exactly to the matching option key and answer text, for example "C. The index starts at zero".
+    11. Do not repeat a question, wording, scenario, or answer across the set.
 
     Return ONLY valid JSON:
 
@@ -179,9 +183,34 @@ def generate_questions(
                     f"Question {index} has invalid marks."
                 )
 
+            question_text = re.sub(r"\s+", " ", str(question["question"])).strip()
+            if len(question_text) < 8:
+                raise ValueError(f"Question {index} is too short or invalid.")
+
+            options = question.get("options")
+            if not isinstance(options, dict) or len(options) != 4:
+                raise ValueError(f"Question {index} must contain exactly four options.")
+
+            if len({re.sub(r"\W+", " ", str(value).lower()).strip() for value in options.values()}) != 4:
+                raise ValueError(f"Question {index} contains duplicate options.")
+
+            question["question"] = question_text
             question["difficulty"] = difficulty
             question.setdefault("concept_tested", concept)
 
+        normalized_questions = []
+        seen_questions = set()
+        for question in questions:
+            normalized = re.sub(r"[^a0-9]+", "", question["question"].lower())
+            if normalized in seen_questions:
+                continue
+            seen_questions.add(normalized)
+            normalized_questions.append(question)
+
+        if len(normalized_questions) != num_questions:
+            raise ValueError("AI generated duplicate questions. Please generate again.")
+
+        result["questions"] = normalized_questions
         result["concept"] = concept
         result["difficulty"] = difficulty
 
@@ -378,6 +407,63 @@ def evaluate_answer(
                 "No misconception analysis needed. "
                 "Answer is correct."
             )
+
+        options = question.get("options")
+        if isinstance(options, dict) and options:
+            student_match = re.match(r"^\s*([A-D])(?:\s*[.)]|\s+)", student_answer, re.I)
+            correct_match = re.match(r"^\s*([A-D])(?:\s*[.)]|\s+)", str(correct_answer), re.I)
+
+            if not correct_match:
+                normalized_correct = re.sub(r"\W+", " ", str(correct_answer).lower()).strip()
+                for key, value in options.items():
+                    normalized_option = re.sub(r"\W+", " ", str(value).lower()).strip()
+                    if normalized_option and normalized_option in normalized_correct:
+                        correct_match = re.match(r"^([A-D])$", str(key), re.I)
+                        if correct_match:
+                            break
+
+            student_key = student_match.group(1).upper() if student_match else ""
+            correct_key = correct_match.group(1).upper() if correct_match else ""
+
+            if not student_key:
+                normalized_student = re.sub(r"\W+", " ", student_answer.lower()).strip()
+                for key, value in options.items():
+                    normalized_option = re.sub(r"\W+", " ", str(value).lower()).strip()
+                    if normalized_student == normalized_option or normalized_student.startswith(normalized_option):
+                        student_key = str(key).upper()
+                        break
+
+            if student_key and correct_key:
+                is_correct = student_key == correct_key
+                marks = max_marks if is_correct else 0
+
+                selected_option = options.get(student_key) or options.get(student_key.lower()) or student_answer
+                correct_option = options.get(correct_key) or options.get(correct_key.lower()) or correct_answer
+
+                current_difficulty = question.get("difficulty", "easy").lower()
+                if current_difficulty not in ["easy", "medium", "hard"]:
+                    current_difficulty = "easy"
+
+                next_difficulty = {
+                    "easy": "medium" if is_correct else "easy",
+                    "medium": "hard" if is_correct else "easy",
+                    "hard": "hard" if is_correct else "medium",
+                }[current_difficulty]
+
+                return {
+                    "status": "correct" if is_correct else "incorrect",
+                    "marks_awarded": marks,
+                    "max_marks": max_marks,
+                    "feedback": explanation if is_correct else f"The correct answer is {correct_key}. {correct_option}. {explanation}",
+                    "what_was_correct": selected_option if is_correct else "",
+                    "what_was_missing": "" if is_correct else explanation,
+                    "misconception": "None" if is_correct else f"The selected answer was {student_key}. {selected_option}",
+                    "improvement_tip": "Review the explanation and apply the concept to a new example.",
+                    "max_marks": max_marks,
+                    "next_difficulty": next_difficulty,
+                    "score_percentage": 100.0 if is_correct else 0.0,
+                    "misconception_analysis": "No misconception analysis needed. Answer is correct." if is_correct else "The answer does not match the generated correct option.",
+                }
 
         return evaluation
 

@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import {
   Mic,
@@ -11,7 +10,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { getConcepts, getVoiceTutorResponse } from '../services/api';
+import {
+  analyzeTeachBack,
+  getConcepts,
+  getVoiceTutorResponse,
+} from '../services/api';
 
 const LANGUAGE_NAMES = {
   'en-IN': 'English',
@@ -56,6 +59,8 @@ export default function VoiceLearningAgent() {
   const [apiError, setApiError] = useState('');
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [teachBackAnalysis, setTeachBackAnalysis] = useState('');
+  const [analyzingTeachBack, setAnalyzingTeachBack] = useState(false);
 
   const recognitionRef = useRef(null);
 
@@ -173,6 +178,7 @@ export default function VoiceLearningAgent() {
     setTeachBack('');
     setApiError('');
     setMicError('');
+    setTeachBackAnalysis('');
   };
 
   const handleConfirmTranscript = async () => {
@@ -249,6 +255,32 @@ export default function VoiceLearningAgent() {
     utterance.onerror = () => setSpeaking(false);
 
     window.speechSynthesis.speak(utterance);
+  };
+
+  const handleAnalyzeTeachBack = async () => {
+    if (!teachBack.trim()) {
+      setApiError('Explain your understanding before submitting.');
+      return;
+    }
+
+    setAnalyzingTeachBack(true);
+    setApiError('');
+
+    try {
+      const selectedConcept = concepts.find((item) => item.concept_id === conceptId);
+      const result = await analyzeTeachBack({
+        concept: selectedConcept?.title || transcript,
+        studentAnswer: teachBack.trim(),
+        originalQuestion: transcript,
+        language: LANGUAGE_NAMES[language],
+      });
+
+      setTeachBackAnalysis(result.analysis || 'The tutor returned no analysis.');
+    } catch (error) {
+      setApiError(error.message || 'Could not analyze your explanation.');
+    } finally {
+      setAnalyzingTeachBack(false);
+    }
   };
 
   return (
@@ -472,6 +504,27 @@ export default function VoiceLearningAgent() {
               placeholder="Explain what you learned..."
               className="w-full rounded-xl border border-slate-200 p-3.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             />
+
+            <button
+              onClick={handleAnalyzeTeachBack}
+              disabled={!teachBack.trim() || analyzingTeachBack}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold disabled:opacity-50"
+            >
+              <Send className="w-4 h-4" />
+              {analyzingTeachBack ? 'Analyzing...' : 'Submit & Analyze'}
+            </button>
+
+            {apiError && (
+              <p className="text-sm text-rose-600 font-medium">
+                {apiError}
+              </p>
+            )}
+
+            {teachBackAnalysis && (
+              <div className="p-4 rounded-xl bg-green-50 border border-green-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+                {teachBackAnalysis}
+              </div>
+            )}
 
           </div>
 

@@ -17,11 +17,10 @@ INSTALLED_APPS = [
     "corsheaders",
 
     'rest_framework',
-
-    'syllabus',
     'app.tutor',
     'app.voice_agent',
-    'intelligence',
+    'app.syllabus.apps.SyllabusConfig',
+    'app.intelligence.apps.IntelligenceConfig',
 ]
 
 MIDDLEWARE = [

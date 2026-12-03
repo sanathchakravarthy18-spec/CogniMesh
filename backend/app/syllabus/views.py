@@ -1,4 +1,3 @@
-
 from rest_framework import generics
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.exceptions import ValidationError
@@ -23,6 +22,15 @@ class SyllabusUploadView(generics.CreateAPIView):
 
             modules_data = build_modules(extracted_text)
 
+            if not modules_data:
+                raise ValidationError(
+                    "No concepts could be extracted. Upload a text-readable PDF with a module/unit heading or topic bullets."
+                )
+
+            # A new upload represents the active syllabus, so remove older
+            # syllabus and concept records to prevent demo or stale data.
+            Syllabus.objects.exclude(pk=syllabus.pk).delete()
+
             for module_data in modules_data:
                 module, created = Module.objects.update_or_create(
                     syllabus=syllabus,
@@ -46,6 +54,8 @@ class SyllabusUploadView(generics.CreateAPIView):
         except Exception as error:
             syllabus.status = "failed"
             syllabus.save(update_fields=["status"])
+            if isinstance(error, ValidationError):
+                raise
             raise ValidationError(str(error))
 
 
@@ -61,4 +71,4 @@ class ConceptGraphView(generics.ListAPIView):
     queryset = ConceptPrerequisite.objects.select_related(
         "prerequisite", "concept"
     )
-    serializer_class = ConceptPrerequisiteSerializer    
+    serializer_class = ConceptPrerequisiteSerializer

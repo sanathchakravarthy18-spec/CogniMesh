@@ -17,4 +17,9 @@ urlpatterns = [
         views.voice_learning,
         name="voice_learning"
     ),
+    path(
+        "teach-back/analyze/",
+        views.analyze_teach_back,
+        name="analyze_teach_back"
+    ),
 ]

@@ -11,7 +11,7 @@ def frontend(request):
 urlpatterns = [
     path("", frontend, name="frontend"),
     path("admin/", admin.site.urls),
-    path("api/syllabus/", include("syllabus.urls")),
     path("api/tutor/", include("app.tutor.urls")),
-    path("api/", include("intelligence.urls")),
+    path("api/syllabus/", include("app.syllabus.urls")),
+    path("api/", include("app.intelligence.urls")),
 ]

@@ -1,209 +1,163 @@
 const API_BASE = 'http://127.0.0.1:8000';
 
-const SAMPLE_CONCEPTS = [
-  {
-    concept_id: 'DSA-M1-C01',
-    title: 'Recursion & Call Stack',
-    module: 'Module 1: Foundations',
-    description: 'Understanding base cases, recursive frames, and stack memory growth.',
-    prerequisite_ids: [],
-    co_tags: ['CO1'],
-    po_tags: ['PO1'],
-    status: 'mastered',
-  },
-  {
-    concept_id: 'DSA-M2-C01',
-    title: 'Binary Search Tree Insertion',
-    module: 'Module 2: Trees',
-    description: 'Maintaining BST invariant (left < root < right) during insertion and traversal.',
-    prerequisite_ids: ['DSA-M1-C01'],
-    co_tags: ['CO2'],
-    po_tags: ['PO2'],
-    status: 'mastered',
-  },
-  {
-    concept_id: 'DSA-M2-C02',
-    title: 'BST Deletion (Two-Child Case)',
-    module: 'Module 2: Trees',
-    description: 'Replacing a deleted node with its inorder successor or predecessor safely.',
-    prerequisite_ids: ['DSA-M2-C01'],
-    co_tags: ['CO2'],
-    po_tags: ['PO2'],
-    status: 'gap_detected',
-  },
-  {
-    concept_id: 'DSA-M2-C04',
-    title: 'AVL Tree Rotations & Balance Factors',
-    module: 'Module 2: Balanced Search Trees',
-    description: 'Restoring O(log n) height using LL, RR, LR, and RL rotations.',
-    prerequisite_ids: ['DSA-M2-C01', 'DSA-M2-C02'],
-    co_tags: ['CO2'],
-    po_tags: ['PO2', 'PO3'],
-    status: 'in_progress',
-  },
-];
-
-const DEFAULT_REPLAY = [
-  {
-    event_id: 'EV-101',
-    concept_id: 'DSA-M2-C01',
-    concept_title: 'Binary Search Tree Insertion',
-    event_type: 'voice_session',
-    summary: 'Explained BST invariant and passed teach-back without misconceptions.',
-    details: 'Confirmed transcript + teach-back verified (English).',
-    created_at: '2026-12-03 17:15',
-  },
-  {
-    event_id: 'EV-102',
-    concept_id: 'DSA-M2-C02',
-    concept_title: 'BST Deletion (Two-Child Case)',
-    event_type: 'assessment',
-    summary: 'Scored 1/2. Flagged misconception: unlinking inorder successor.',
-    details: 'Evidence linked to Knowledge Gap X-Ray.',
-    created_at: '2026-12-03 18:05',
-  },
-];
-
-async function tryFetch(path, options = {}) {
-  try {
-    const res = await fetch(`${API_BASE}${path}`, {
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options,
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
-  } catch {
-    return null;
+async function readJson(response, fallbackMessage) {
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`${fallbackMessage} (${response.status}): ${text}`);
   }
+  return response.json();
 }
 
 export async function getConcepts() {
-  const data = await tryFetch('/api/syllabus/concepts/');
-  return data?.concepts || data || SAMPLE_CONCEPTS;
-}
+  try {
+    const response = await fetch(`${API_BASE}/api/syllabus/concepts/`);
+    if (!response.ok) return [];
 
-export async function uploadSyllabus(file) {
-  if (file) {
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const res = await fetch(`${API_BASE}/api/syllabus/upload/`, {
-        method: 'POST',
-        body: formData,
-      });
-      if (res.ok) return await res.json();
-    } catch {
-      // Fallback to verified sample concept catalogue
-    }
+    const data = await response.json();
+    const concepts = Array.isArray(data) ? data : data.results || [];
+
+    return concepts.map((concept) => ({
+      ...concept,
+      concept_id: String(concept.concept_id),
+      prerequisite_ids: concept.prerequisite_ids || [],
+      co_tags: concept.co_tags || [],
+      po_tags: concept.po_tags || [],
+    }));
+  } catch {
+    return [];
   }
-  return {
-    status: 'compiled',
-    filename: file ? file.name : 'sample_dsa_syllabus.pdf',
-    concepts: SAMPLE_CONCEPTS,
-  };
 }
 
-export async function getTutorExplanation(concept) {
-  const data = await tryFetch('/api/tutor/explain/', {
+export async function getTutorExplanation(selected) {
+  if (!selected) throw new Error('Select a concept first.');
+
+  const response = await fetch(`${API_BASE}/api/tutor/voice/ask/`, {
     method: 'POST',
-    body: JSON.stringify({ concept_id: concept.concept_id }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      transcript: `Explain ${selected.title} with a real-world example and a question to check understanding.`,
+      learner_level: 'beginner',
+      language: 'English',
+    }),
   });
-  if (data) return data;
+
+  const data = await readJson(response, 'Tutor request failed');
+  const explanation = data.response || data.error || 'No tutor explanation was returned.';
+
   return {
-    concept_id: concept.concept_id,
-    explanation: `${concept.title} ensures predictable performance by maintaining structural invariants. ${concept.description}`,
-    example: `Think of ${concept.title} like organizing a library shelf so you never scan every book—each step cuts the search space in half.`,
-    takeaway: `Always verify the prerequisite (${concept.prerequisite_ids[0] || 'core fundamentals'}) before applying transformations.`,
-    socratic_question: `What happens to lookup time if we skip balancing after inserting sorted keys?`,
+    explanation,
+    example: 'Apply this concept to a practical problem in the selected subject.',
+    socratic_question: `Before moving on, explain ${selected.title} in your own words.`,
   };
 }
 
 export async function getVoiceTutorResponse({ transcript, language }) {
-  const languageNames = {
-    'en-IN': 'English',
-    'kn-IN': 'Kannada',
-    'hi-IN': 'Hindi',
-  };
-
-  const data = await tryFetch('/api/tutor/voice/ask/', {
+  const response = await fetch(`${API_BASE}/api/tutor/voice/ask/`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       transcript,
       learner_level: 'beginner',
-      language: languageNames[language] || 'English',
+      language: language === 'kn-IN' ? 'Kannada' : language === 'hi-IN' ? 'Hindi' : 'English',
     }),
   });
 
-  if (!data) {
-    throw new Error(
-      'Could not connect to the AI Voice Tutor. Check that Django is running.'
+  return readJson(response, 'Voice tutor request failed');
+}
+
+export async function generateAssessment(concept, difficulty = 'easy') {
+  if (!concept?.title) {
+    throw new Error('Select a syllabus concept first.');
+  }
+
+  const response = await fetch(`${API_BASE}/api/tutor/assessment/generate/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      concept: concept.title,
+      learner_level: 'beginner',
+      difficulty,
+      num_questions: 3,
+    }),
+  });
+
+  return readJson(response, 'Assessment generation failed');
+}
+
+export async function evaluateAssessment(question, studentAnswer) {
+  const response = await fetch(`${API_BASE}/api/tutor/assessment/evaluate/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      question,
+      student_answer: studentAnswer,
+      learner_level: 'beginner',
+    }),
+  });
+
+  return readJson(response, 'Answer evaluation failed');
+}
+
+export async function getReplayEvents(studentId = 'demo-student') {
+  try {
+    const response = await fetch(
+      `${API_BASE}/api/learning/replay/?student_id=${encodeURIComponent(studentId)}`
     );
-  }
+    if (!response.ok) return [];
 
-  if (data.success === false) {
-    throw new Error(data.error || 'Voice request failed.');
+    const data = await response.json();
+    return (data.timeline || []).map((event) => ({
+      event_id: event.event_id,
+      event_type: event.event_type,
+      concept_id: event.concept_id,
+      concept_title: event.event_data?.concept_title || event.concept_id,
+      summary: event.event_data?.summary || event.event_type?.replaceAll('_', ' ') || 'Learning event',
+      details: event.event_data?.details || JSON.stringify(event.event_data || {}),
+      created_at: event.timestamp,
+    }));
+  } catch {
+    return [];
   }
-
-  return data;
 }
 
-export async function evaluateTeachBack({ conceptId, teachBackText }) {
-  const data = await tryFetch('/api/voice/teach-back/', {
+export async function uploadSyllabus(file) {
+  if (!file) {
+    throw new Error('Select a syllabus PDF before compiling.');
+  }
+
+  const formData = new FormData();
+  formData.append('title', file.name.replace(/\.pdf$/i, ''));
+  formData.append('pdf_file', file);
+
+  const response = await fetch(`${API_BASE}/api/syllabus/upload/`, {
     method: 'POST',
-    body: JSON.stringify({ concept_id: conceptId, teach_back_text: teachBackText }),
+    body: formData,
   });
-  if (data) return data;
-  const strong = teachBackText.trim().length > 25;
+
+  const data = await readJson(response, 'Syllabus upload failed');
+
   return {
-    strengths: strong
-      ? 'Clear explanation of the trigger condition and its impact on height.'
-      : 'Good start identifying the core concept.',
-    missing_ideas: strong
-      ? 'Mention the difference between single (LL/RR) and double (LR/RL) rotations.'
-      : 'Include how the balance factor threshold (|bf| > 1) triggers rebalancing.',
-    possible_misconception: strong ? 'None detected.' : 'Tree balance may be confused with a complete binary tree.',
-    next_step: 'Try one quick Assessment question on this concept to lock in mastery.',
+    ...data,
+    filename: file.name,
+    concepts: (data.modules || []).flatMap((module) => module.concepts || []),
   };
 }
 
-export async function completeVoiceSession(payload) {
-  const remote = await tryFetch('/api/voice/complete/', {
+export async function analyzeTeachBack({ concept, studentAnswer, originalQuestion, language }) {
+  if (!studentAnswer?.trim()) {
+    throw new Error('Explain your understanding before submitting.');
+  }
+
+  const response = await fetch(`${API_BASE}/api/tutor/teach-back/analyze/`, {
     method: 'POST',
-    body: JSON.stringify(payload),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      concept,
+      student_answer: studentAnswer,
+      original_question: originalQuestion,
+      language,
+    }),
   });
 
-  const existing = JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
-  const newEvent = {
-    event_id: `EV-${Date.now().toString().slice(-4)}`,
-    concept_id: payload.concept_id,
-    concept_title: payload.concept_title,
-    event_type: 'voice_session',
-    summary: `Voice Learning Agent (${payload.input_mode}, ${payload.language_code}): ${payload.learning_summary}`,
-    details: `Q: "${payload.transcript_text}" | Teach-back: "${payload.teach_back_text}"`,
-    created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Today',
-  };
-  localStorage.setItem('cognimesh_replay', JSON.stringify([newEvent, ...existing]));
-  return remote || { saved: true, event: newEvent };
-}
-
-export async function getReplayEvents() {
-  const data = await tryFetch('/api/learning/replay/');
-  if (data?.events) return data.events;
-  return JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
-}
-
-export async function getLearningMastery() {
-  return await tryFetch('/api/learning/mastery/');
-}
-
-export async function getKnowledgeGaps() {
-  return await tryFetch('/api/learning/gaps/');
-}
-
-export async function getSkillPassport() {
-  return await tryFetch('/api/passport/');
-}
-
-export async function getFacultyAnalytics() {
-  return await tryFetch('/api/faculty/analytics/');
+  return readJson(response, 'Teach-back analysis failed');
 }
