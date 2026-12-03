@@ -78,7 +78,7 @@ async function tryFetch(path, options = {}) {
 }
 
 export async function getConcepts() {
-  const data = await tryFetch('/api/concepts/');
+  const data = await tryFetch('/api/syllabus/concepts/');
   return data?.concepts || data || SAMPLE_CONCEPTS;
 }
 
@@ -190,4 +190,20 @@ export async function getReplayEvents() {
   const data = await tryFetch('/api/learning/replay/');
   if (data?.events) return data.events;
   return JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
+}
+
+export async function getLearningMastery() {
+  return await tryFetch('/api/learning/mastery/');
+}
+
+export async function getKnowledgeGaps() {
+  return await tryFetch('/api/learning/gaps/');
+}
+
+export async function getSkillPassport() {
+  return await tryFetch('/api/passport/');
+}
+
+export async function getFacultyAnalytics() {
+  return await tryFetch('/api/faculty/analytics/');
 }
