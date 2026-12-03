@@ -12,4 +12,9 @@ urlpatterns = [
         views.evaluate_assessment,
         name="evaluate_assessment"
     ),
+    path(
+        "voice/ask/",
+        views.voice_learning,
+        name="voice_learning"
+    ),
 ]
