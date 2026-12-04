@@ -29,9 +29,12 @@ export default function VoiceLearningAgent() {
   const [evaluation, setEvaluation] = useState(null);
   const [micError, setMicError] = useState('');
   const [savedConfirmed, setSavedConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [persistenceError, setPersistenceError] = useState('');
 
   const streamRef = useRef(null);
   const recognitionRef = useRef(null);
+  const sessionIdRef = useRef(null);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -118,25 +121,34 @@ export default function VoiceLearningAgent() {
   };
 
   const handleSubmitTeachBack = async () => {
-    if (!teachBack.trim()) return;
-    const concept = concepts.find((c) => c.concept_id === conceptId);
-    const evalRes = await evaluateTeachBack({ conceptId, teachBackText: teachBack });
-    setEvaluation(evalRes);
+    if (!teachBack.trim() || saving || savedConfirmed) return;
+    setSaving(true);
+    setPersistenceError('');
+    try {
+      const evalRes = evaluation || await evaluateTeachBack({ conceptId, teachBackText: teachBack });
+      setEvaluation(evalRes);
+      if (!sessionIdRef.current) {
+        sessionIdRef.current = globalThis.crypto?.randomUUID?.()
+          || `voice-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
 
-    const saved = await completeVoiceSession({
-      concept_id: conceptId,
-      concept_title: concept?.title || conceptId,
-      language_code: language,
-      input_mode: inputMode,
-      transcript_text: transcript,
-      transcript_confirmed: true,
-      teach_back_text: teachBack,
-      evaluation_json: evalRes,
-      learning_summary: evalRes.strengths,
-    });
-    if (saved?.saved !== false) {
+      await completeVoiceSession({
+        session_id: sessionIdRef.current,
+        concept_id: conceptId,
+        language,
+        input_mode: inputMode,
+        confirmed_transcript: transcript,
+        tutor_response: tutorReply,
+        teach_back: teachBack,
+        evaluation: evalRes,
+        learning_summary: evalRes.learning_summary || evalRes.summary || evalRes.strengths || '',
+      });
       setSavedConfirmed(true);
       setStatus('completed');
+    } catch (saveError) {
+      setPersistenceError(saveError.message || 'The learning session could not be saved.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -284,13 +296,17 @@ export default function VoiceLearningAgent() {
             className="w-full rounded-xl border border-slate-200 p-3.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
           />
 
-          {!evaluation && (
+          {!savedConfirmed && (
             <button
               onClick={handleSubmitTeachBack}
-              disabled={!teachBack.trim()}
+              disabled={!teachBack.trim() || saving}
               className="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 transition"
             >
-              Submit Teach-Back & Save Session
+              {saving
+                ? 'Saving Session...'
+                : evaluation
+                  ? 'Retry Session Save'
+                  : 'Submit Teach-Back & Save Session'}
             </button>
           )}
         </div>
@@ -313,6 +329,11 @@ export default function VoiceLearningAgent() {
             <li><strong>Possible misconception:</strong> {evaluation.possible_misconception}</li>
             <li><strong>Next step:</strong> {evaluation.next_step}</li>
           </ul>
+          {persistenceError && (
+            <p role="alert" className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3">
+              Save not confirmed: {persistenceError}
+            </p>
+          )}
           <button
             onClick={() => navigate('/replay')}
             className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 transition"
