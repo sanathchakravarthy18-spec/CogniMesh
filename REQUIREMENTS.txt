@@ -1,0 +1,24 @@
+# CogniMesh Requirements
+
+## Backend Requirements (Python / Django)
+Django==6.1.4
+django-cors-headers==4.9.0
+djangorestframework==3.18.3
+networkx==3.7
+numpy==2.5.5
+onnxruntime==1.32.0
+PyMuPDF==2.2
+pymupdf4llm==2.2
+PyYAML==6.0.4
+
+## Frontend Requirements (Node.js / React)
+Node.js 20 or newer
+npm 10 or newer
+lucide-react==1.87.0
+react==19.3.1
+react-dom==19.3.1
+react-router-dom==7.18.7
+reactflow==11.11.4
+vite==8.4.0
+@vitejs/plugin-react==6.3.0
+Tailwind CSS==4.3.5
