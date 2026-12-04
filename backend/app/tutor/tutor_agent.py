@@ -13,10 +13,12 @@ load_dotenv(BACKEND_DIR / ".env")
 API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
-if not API_KEY:
-    raise ValueError("GEMINI_API_KEY is missing from backend/.env")
+client = genai.Client(api_key=API_KEY) if API_KEY else None
 
-client = genai.Client(api_key=API_KEY)
+
+def _require_ai_client():
+    if client is None:
+        raise RuntimeError("GEMINI_API_KEY is not configured")
 
 
 # FEATURE 1: AI TUTOR
@@ -44,6 +46,7 @@ def explain_concept(concept, learner_level="beginner", language="English"):
     """
 
     try:
+        _require_ai_client()
         response = client.models.generate_content(
             model=MODEL,
             contents=prompt
@@ -99,13 +102,15 @@ def generate_follow_up(concept, student_answer, original_question=""):
 
     except Exception:
         return (
-            f"The AI service is temporarily busy while explaining {concept}. "
-            "Please retry in a moment. You can still review the concept using your syllabus notes and examples."
+            f"I can explain {concept} using the uploaded syllabus, but Gemini AI is not configured. "
+            "Add GEMINI_API_KEY to backend/.env, then retry."
         )
 
 
 def _generate_with_retry(prompt, preferred_model=None):
     """Retry transient Gemini failures and fall back to alternate models."""
+    _require_ai_client()
+
     primary_model = preferred_model or MODEL
     fallback_models = [
         primary_model,
