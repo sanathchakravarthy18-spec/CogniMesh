@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import {
   Mic,
@@ -15,6 +14,7 @@ import {
   getConcepts,
   getVoiceTutorResponse,
   evaluateTeachBack,
+  completeVoiceSession,
 } from '../services/api';
 
 const LANGUAGE_NAMES = {
@@ -66,8 +66,12 @@ export default function VoiceLearningAgent() {
   const [speaking, setSpeaking] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [teachBackResult, setTeachBackResult] = useState(null);
+  const [savedConfirmed, setSavedConfirmed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [persistenceError, setPersistenceError] = useState('');
 
   const recognitionRef = useRef(null);
+  const sessionIdRef = useRef(null);
   const teachBackRecognitionRef = useRef(null);
   const teachBackEvaluation = teachBackResult?.evaluation;
 
@@ -115,6 +119,14 @@ export default function VoiceLearningAgent() {
     }
 
     setTeachBackListening(false);
+  };
+
+  // Forget any earlier save so a new session gets its own session id.
+  const resetSaveState = () => {
+    sessionIdRef.current = null;
+    setSavedConfirmed(false);
+    setSaving(false);
+    setPersistenceError('');
   };
 
   const handleStartTeachBackVoice = () => {
@@ -181,6 +193,7 @@ export default function VoiceLearningAgent() {
 
   const handleStartVoice = () => {
     releaseTeachBackMic();
+    resetSaveState();
     setTeachBackError('');
     setTeachBackVoiceError('');
     setTeachBackInputMode('text');
@@ -260,6 +273,7 @@ export default function VoiceLearningAgent() {
   const handleCancel = () => {
     releaseMic();
     releaseTeachBackMic();
+    resetSaveState();
     window.speechSynthesis?.cancel();
 
     setSpeaking(false);
@@ -351,7 +365,43 @@ export default function VoiceLearningAgent() {
     window.speechSynthesis.speak(utterance);
   };
 
-  // Submit explanation to the Teach-Back evaluator
+  // Save the finished session (learning evidence for the learning record).
+  const saveLearningSession = async (evaluationResult) => {
+    setSaving(true);
+    setPersistenceError('');
+
+    try {
+      if (!sessionIdRef.current) {
+        sessionIdRef.current =
+          globalThis.crypto?.randomUUID?.() ||
+          `voice-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      }
+
+      await completeVoiceSession({
+        session_id: sessionIdRef.current,
+        concept_id: conceptId,
+        language,
+        input_mode: inputMode,
+        confirmed_transcript: transcript,
+        tutor_response: tutorReply,
+        teach_back: teachBack,
+        evaluation: evaluationResult,
+        learning_summary:
+          evaluationResult?.evaluation?.personalized_feedback || '',
+      });
+
+      setSavedConfirmed(true);
+      setStatus('completed');
+    } catch (saveError) {
+      setPersistenceError(
+        saveError.message || 'The learning session could not be saved.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Submit explanation to the Teach-Back evaluator, then save the session.
   const handleEvaluateTeachBack = async () => {
     if (!teachBack.trim()) {
       setTeachBackError(
@@ -360,37 +410,49 @@ export default function VoiceLearningAgent() {
       return;
     }
 
-    setEvaluating(true);
+    if (evaluating || saving || savedConfirmed) return;
+
     setTeachBackError('');
-    setTeachBackResult(null);
+    setPersistenceError('');
 
-    try {
-      const selectedConcept = concepts.find(
-        (concept) => concept.concept_id === conceptId
-      );
+    let result = teachBackResult;
 
-      const conceptName =
-        selectedConcept?.title || conceptId;
+    // Only ask the AI again if there is no evaluation for this explanation yet.
+    if (!result) {
+      setEvaluating(true);
 
-      const result = await evaluateTeachBack({
-        conceptId,
-        concept: conceptName,
-        referenceExplanation: tutorReply,
-        teachBackText: teachBack.trim(),
-        inputMode: teachBackInputMode,
-        language: LANGUAGE_NAMES[language] || 'English',
-      });
+      try {
+        const selectedConcept = concepts.find(
+          (concept) => concept.concept_id === conceptId
+        );
 
-      setTeachBackResult(result);
-      setStatus('evaluation_complete');
-    } catch (error) {
-      setTeachBackError(
-        error.message ||
-        'Could not evaluate your explanation.'
-      );
-    } finally {
+        const conceptName =
+          selectedConcept?.title || conceptId;
+
+        result = await evaluateTeachBack({
+          conceptId,
+          concept: conceptName,
+          referenceExplanation: tutorReply,
+          teachBackText: teachBack.trim(),
+          inputMode: teachBackInputMode,
+          language: LANGUAGE_NAMES[language] || 'English',
+        });
+
+        setTeachBackResult(result);
+        setStatus('evaluation_complete');
+      } catch (error) {
+        setTeachBackError(
+          error.message ||
+          'Could not evaluate your explanation.'
+        );
+        setEvaluating(false);
+        return;
+      }
+
       setEvaluating(false);
     }
+
+    await saveLearningSession(result);
   };
 
   return (
@@ -658,20 +720,31 @@ export default function VoiceLearningAgent() {
                 setTeachBackResult(null);
               }}
               placeholder="Explain what you learned..."
-              disabled={evaluating}
+              disabled={evaluating || saving || savedConfirmed}
               className="w-full rounded-xl border border-slate-200 p-3.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             />
 
-            <button
-              onClick={handleEvaluateTeachBack}
-              disabled={!teachBack.trim() || evaluating || teachBackListening}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-semibold disabled:opacity-50"
-            >
-              <Sparkles className="w-4 h-4" />
-              {evaluating
-                ? 'Analysing Your Explanation...'
-                : 'Submit My Explanation'}
-            </button>
+            {!savedConfirmed && (
+              <button
+                onClick={handleEvaluateTeachBack}
+                disabled={
+                  !teachBack.trim() ||
+                  evaluating ||
+                  saving ||
+                  teachBackListening
+                }
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <Sparkles className="w-4 h-4" />
+                {evaluating
+                  ? 'Analysing Your Explanation...'
+                  : saving
+                    ? 'Saving Session...'
+                    : teachBackResult && persistenceError
+                      ? 'Retry Session Save'
+                      : 'Submit My Explanation'}
+              </button>
+            )}
 
             {teachBackError && (
               <p className="text-sm text-rose-600 font-medium">
@@ -835,8 +908,27 @@ export default function VoiceLearningAgent() {
             {new Date(teachBackResult.attempt.timestamp).toLocaleString()}.
           </p>
 
+          {savedConfirmed && (
+            <p
+              role="status"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800"
+            >
+              Session saved to your learning record.
+            </p>
+          )}
+
+          {persistenceError && (
+            <p
+              role="alert"
+              className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-3"
+            >
+              Save not confirmed: {persistenceError}
+            </p>
+          )}
+
           <button
             onClick={() => {
+              resetSaveState();
               setTeachBack('');
               setTeachBackInputMode('text');
               setTeachBackResult(null);

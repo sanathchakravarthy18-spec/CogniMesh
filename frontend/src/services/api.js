@@ -52,30 +52,14 @@ const SAMPLE_CONCEPTS = [
   },
 ];
 
-const DEFAULT_REPLAY = [
-  {
-    event_id: 'EV-101',
-    concept_id: 'DSA-M2-C01',
-    concept_title: 'Binary Search Tree Insertion',
-    event_type: 'voice_session',
-    summary: 'Explained BST invariant and passed teach-back without misconceptions.',
-    details: 'Confirmed transcript + teach-back verified (English).',
-    created_at: '2026-12-03 17:15',
-  },
-  {
-    event_id: 'EV-102',
-    concept_id: 'DSA-M2-C02',
-    concept_title: 'BST Deletion (Two-Child Case)',
-    event_type: 'assessment',
-    summary: 'Scored 1/2. Flagged misconception: unlinking inorder successor.',
-    details: 'Evidence linked to Knowledge Gap X-Ray.',
-    created_at: '2026-12-03 18:05',
-  },
-];
-
 const LEARNER_ID_STORAGE_KEY = 'cognimesh_learner_id';
 
+// Uses the demo student's ID when one is set, so tutor records and
+// learning records belong to the same student.
 export function getOrCreateLearnerId() {
+  const studentId = localStorage.getItem('cognimesh_student_id')?.trim();
+  if (studentId) return studentId;
+
   let learnerId = localStorage.getItem(LEARNER_ID_STORAGE_KEY);
   if (!learnerId) {
     learnerId =
@@ -314,6 +298,161 @@ export async function getTutorExplanation(concept) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Learning records (Member 4)
+// ---------------------------------------------------------------------------
+
+function getStudentId() {
+  const studentId = localStorage.getItem('cognimesh_student_id')?.trim();
+  if (!studentId) {
+    throw new Error('No student ID is set. Use the demo student portal to continue.');
+  }
+  return studentId;
+}
+
+function formatApiError(payload, statusCode) {
+  if (typeof payload?.error === 'string') return payload.error;
+  if (typeof payload?.detail === 'string') return payload.detail;
+  if (payload && typeof payload === 'object') {
+    return Object.entries(payload)
+      .map(([field, messages]) => {
+        const description = Array.isArray(messages)
+          ? messages.join(', ')
+          : typeof messages === 'string'
+            ? messages
+            : JSON.stringify(messages);
+        return `${field}: ${description}`;
+      })
+      .join('; ');
+  }
+  return `Request failed with status ${statusCode}.`;
+}
+
+async function requestJson(path, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers: {
+        Accept: 'application/json',
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch {
+    throw new Error('The backend is unavailable. Check that Django is running and try again.');
+  }
+
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error('The backend returned an invalid response.');
+  }
+
+  if (!response.ok) {
+    const message = formatApiError(data, response.status);
+    if (response.status === 409) {
+      throw new Error(`This session was already submitted. ${message}`);
+    }
+    throw new Error(message);
+  }
+
+  return data;
+}
+
+function studentEndpoint(path) {
+  return `${path}?student_id=${encodeURIComponent(getStudentId())}`;
+}
+
+export async function getLearningMastery() {
+  const data = await requestJson(studentEndpoint('/api/learning/mastery/'));
+  if (!Array.isArray(data?.mastery)) throw new Error('The mastery response has an invalid format.');
+  for (const record of data.mastery) {
+    if (
+      typeof record.concept_id !== 'string' ||
+      record.mastery_score === null ||
+      record.mastery_score === '' ||
+      !Number.isFinite(Number(record.mastery_score)) ||
+      Number(record.mastery_score) < 0 ||
+      Number(record.mastery_score) > 100 ||
+      !Number.isInteger(record.evidence_count) ||
+      record.evidence_count < 0
+    ) {
+      throw new Error('The mastery response contains an invalid record.');
+    }
+  }
+  return data;
+}
+
+export async function getLearningHistory() {
+  const data = await requestJson(studentEndpoint('/api/learning/history/'));
+  if (
+    !Array.isArray(data?.history) ||
+    !Number.isInteger(data.total_sessions) ||
+    data.total_sessions < 0
+  ) {
+    throw new Error('The learning history response has an invalid format.');
+  }
+  return data;
+}
+
+export async function getKnowledgeGaps() {
+  const data = await requestJson(studentEndpoint('/api/learning/gaps/'));
+  if (
+    !Array.isArray(data?.knowledge_gaps) ||
+    data.knowledge_gaps.some((gap) =>
+      typeof gap.concept_id !== 'string' ||
+      !Number.isInteger(gap.attempts) ||
+      !Number.isInteger(gap.low_score_count) ||
+      !Number.isFinite(Number(gap.average_score))
+    )
+  ) {
+    throw new Error('The knowledge gaps response has an invalid format.');
+  }
+  return data;
+}
+
+export async function getSkillPassport() {
+  const data = await requestJson(studentEndpoint('/api/passport/'));
+  if (
+    !Array.isArray(data?.skill_passport) ||
+    data.skill_passport.some((skill) =>
+      typeof skill.concept_id !== 'string' ||
+      !Number.isFinite(Number(skill.mastery_score)) ||
+      !Number.isInteger(skill.evidence_count) ||
+      typeof skill.achievement !== 'string'
+    )
+  ) {
+    throw new Error('The Skill Passport response has an invalid format.');
+  }
+  return data;
+}
+
+export async function getFacultyAnalytics() {
+  const data = await requestJson('/api/faculty/analytics/');
+  const counts = [
+    data?.total_students,
+    data?.total_completed_sessions,
+    data?.total_learning_events,
+  ];
+  if (
+    counts.some((value) => !Number.isInteger(value) || value < 0) ||
+    data?.average_mastery === null ||
+    data?.average_mastery === '' ||
+    !Number.isFinite(Number(data?.average_mastery)) ||
+    Number(data.average_mastery) < 0 ||
+    Number(data.average_mastery) > 100
+  ) {
+    throw new Error('The faculty analytics response has an invalid format.');
+  }
+  return data;
+}
+
+// ---------------------------------------------------------------------------
+// AI Tutor, Assessment, Voice and Teach-Back (Member 3, Django backend)
+// ---------------------------------------------------------------------------
+
 async function postJsonRequest(path, payload, serviceName) {
   let response;
 
@@ -487,21 +626,64 @@ export async function evaluateTeachBack({
   return data;
 }
 
+// ---------------------------------------------------------------------------
+// Session completion and replay (Member 4)
+// ---------------------------------------------------------------------------
+
 export async function completeVoiceSession(payload) {
-  const existing = JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
-  const newEvent = {
-    event_id: `EV-${Date.now().toString().slice(-4)}`,
-    concept_id: payload.concept_id,
-    concept_title: payload.concept_title,
-    event_type: 'voice_session',
-    summary: `Voice Learning Agent (${payload.input_mode}, ${payload.language_code}): ${payload.learning_summary}`,
-    details: `Q: "${payload.transcript_text}" | Teach-back: "${payload.teach_back_text}"`,
-    created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Today',
-  };
-  localStorage.setItem('cognimesh_replay', JSON.stringify([newEvent, ...existing]));
-  return { saved: true, event: newEvent };
+  // The voice page passes the full teach-back response; the evaluation
+  // (with its score) is inside the "evaluation" field of that response.
+  const evaluation = payload.evaluation?.evaluation ?? payload.evaluation;
+  const score = evaluation?.score_percentage ?? evaluation?.score ?? evaluation?.percentage;
+  if (
+    score === null ||
+    score === '' ||
+    typeof score === 'boolean' ||
+    !Number.isFinite(Number(score)) ||
+    Number(score) < 0 ||
+    Number(score) > 100
+  ) {
+    throw new Error(
+      'The teach-back evaluation did not include a valid score from 0 to 100. A numeric score from the evaluator is required before this session can be saved.',
+    );
+  }
+
+  const result = await requestJson('/api/voice/complete/', {
+    method: 'POST',
+    body: JSON.stringify({
+      session_id: payload.session_id,
+      student_id: getStudentId(),
+      concept_id: payload.concept_id,
+      language: payload.language,
+      input_mode: payload.input_mode,
+      confirmed_transcript: payload.confirmed_transcript,
+      tutor_response: payload.tutor_response,
+      teach_back: payload.teach_back,
+      evaluation,
+      learning_summary: payload.learning_summary,
+    }),
+  });
+  if (!result?.session?.session_id) {
+    throw new Error('The backend response did not confirm the saved learning session.');
+  }
+  return result;
 }
 
 export async function getReplayEvents() {
-  return JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
+  const data = await requestJson(studentEndpoint('/api/learning/replay/'));
+  if (
+    !Array.isArray(data?.replay) ||
+    data.replay.some((event) =>
+      !Number.isFinite(Number(event.event_id)) ||
+      typeof event.concept_id !== 'string' ||
+      typeof event.event_type !== 'string' ||
+      !event.event_data ||
+      typeof event.event_data !== 'object' ||
+      Array.isArray(event.event_data) ||
+      Number.isNaN(new Date(event.timestamp).getTime())
+    )
+  ) {
+    throw new Error('The cognitive replay response has an invalid format.');
+  }
+  return [...data.replay].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 }
