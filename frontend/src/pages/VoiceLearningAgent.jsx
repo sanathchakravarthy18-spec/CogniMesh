@@ -11,7 +11,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { getConcepts, getVoiceTutorResponse } from '../services/api';
+import {
+  getConcepts,
+  getVoiceTutorResponse,
+  evaluateTeachBack,
+} from '../services/api';
 
 const LANGUAGE_NAMES = {
   'en-IN': 'English',
@@ -52,12 +56,20 @@ export default function VoiceLearningAgent() {
   const [transcript, setTranscript] = useState('');
   const [tutorReply, setTutorReply] = useState('');
   const [teachBack, setTeachBack] = useState('');
+  const [teachBackInputMode, setTeachBackInputMode] = useState('text');
+  const [teachBackListening, setTeachBackListening] = useState(false);
   const [micError, setMicError] = useState('');
   const [apiError, setApiError] = useState('');
+  const [teachBackError, setTeachBackError] = useState('');
+  const [teachBackVoiceError, setTeachBackVoiceError] = useState('');
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [evaluating, setEvaluating] = useState(false);
+  const [teachBackResult, setTeachBackResult] = useState(null);
 
   const recognitionRef = useRef(null);
+  const teachBackRecognitionRef = useRef(null);
+  const teachBackEvaluation = teachBackResult?.evaluation;
 
   useEffect(() => {
     getConcepts()
@@ -67,6 +79,10 @@ export default function VoiceLearningAgent() {
     return () => {
       if (recognitionRef.current) {
         recognitionRef.current.stop();
+      }
+
+      if (teachBackRecognitionRef.current) {
+        teachBackRecognitionRef.current.stop();
       }
 
       window.speechSynthesis?.cancel();
@@ -89,7 +105,86 @@ export default function VoiceLearningAgent() {
     }
   };
 
+  const releaseTeachBackMic = () => {
+    if (teachBackRecognitionRef.current) {
+      try {
+        teachBackRecognitionRef.current.stop();
+      } catch {}
+
+      teachBackRecognitionRef.current = null;
+    }
+
+    setTeachBackListening(false);
+  };
+
+  const handleStartTeachBackVoice = () => {
+    setTeachBackVoiceError('');
+    releaseMic();
+
+    const SpeechRecognition =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setTeachBackVoiceError(
+        'Speech recognition is not supported here. Type your explanation instead.'
+      );
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = language;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onresult = (event) => {
+        const recognizedText = Array.from(event.results)
+          .map((result) => result[0].transcript)
+          .join(' ')
+          .trim();
+
+        if (recognizedText) {
+          setTeachBack(recognizedText);
+          setTeachBackInputMode('voice_transcript');
+          setTeachBackResult(null);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        setTeachBackVoiceError(
+          `Voice transcription failed: ${event.error}. You can type your explanation instead.`
+        );
+        setTeachBackListening(false);
+      };
+
+      recognition.onend = () => {
+        teachBackRecognitionRef.current = null;
+        setTeachBackListening(false);
+      };
+
+      teachBackRecognitionRef.current = recognition;
+      setTeachBackListening(true);
+      recognition.start();
+    } catch {
+      teachBackRecognitionRef.current = null;
+      setTeachBackListening(false);
+      setTeachBackVoiceError(
+        'Could not start voice transcription. Please type your explanation instead.'
+      );
+    }
+  };
+
+  const handleStopTeachBackVoice = () => {
+    releaseTeachBackMic();
+  };
+
   const handleStartVoice = () => {
+    releaseTeachBackMic();
+    setTeachBackError('');
+    setTeachBackVoiceError('');
+    setTeachBackInputMode('text');
+    setTeachBackResult(null);
     setMicError('');
     setApiError('');
     setTutorReply('');
@@ -164,6 +259,7 @@ export default function VoiceLearningAgent() {
 
   const handleCancel = () => {
     releaseMic();
+    releaseTeachBackMic();
     window.speechSynthesis?.cancel();
 
     setSpeaking(false);
@@ -171,6 +267,10 @@ export default function VoiceLearningAgent() {
     setTranscript('');
     setTutorReply('');
     setTeachBack('');
+    setTeachBackInputMode('text');
+    setTeachBackError('');
+    setTeachBackVoiceError('');
+    setTeachBackResult(null);
     setApiError('');
     setMicError('');
   };
@@ -249,6 +349,48 @@ export default function VoiceLearningAgent() {
     utterance.onerror = () => setSpeaking(false);
 
     window.speechSynthesis.speak(utterance);
+  };
+
+  // Submit explanation to the Teach-Back evaluator
+  const handleEvaluateTeachBack = async () => {
+    if (!teachBack.trim()) {
+      setTeachBackError(
+        'Please explain the concept before submitting.'
+      );
+      return;
+    }
+
+    setEvaluating(true);
+    setTeachBackError('');
+    setTeachBackResult(null);
+
+    try {
+      const selectedConcept = concepts.find(
+        (concept) => concept.concept_id === conceptId
+      );
+
+      const conceptName =
+        selectedConcept?.title || conceptId;
+
+      const result = await evaluateTeachBack({
+        conceptId,
+        concept: conceptName,
+        referenceExplanation: tutorReply,
+        teachBackText: teachBack.trim(),
+        inputMode: teachBackInputMode,
+        language: LANGUAGE_NAMES[language] || 'English',
+      });
+
+      setTeachBackResult(result);
+      setStatus('evaluation_complete');
+    } catch (error) {
+      setTeachBackError(
+        error.message ||
+        'Could not evaluate your explanation.'
+      );
+    } finally {
+      setEvaluating(false);
+    }
   };
 
   return (
@@ -455,29 +597,259 @@ export default function VoiceLearningAgent() {
             Selected speech language: {LANGUAGE_NAMES[language]}
           </p>
 
-          <div className="space-y-2">
+          {/* Teach Back */}
+          <div className="space-y-3">
 
             <label className="block text-sm font-bold text-slate-900">
-              3. Check Your Understanding
+              3. Teach-Back Check
             </label>
 
             <p className="text-xs text-slate-500">
-              Explain the concept in your own words. This is your learning reflection.
+              Explain the concept in your own words. Gemini evaluates the ideas
+              you understood, not whether you used the exact same wording.
             </p>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={
+                  teachBackListening
+                    ? handleStopTeachBackVoice
+                    : handleStartTeachBackVoice
+                }
+                className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold ${
+                  teachBackListening
+                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                    : 'border-indigo-200 text-indigo-700 hover:bg-indigo-50'
+                }`}
+              >
+                {teachBackListening ? (
+                  <>
+                    <Square className="w-4 h-4" />
+                    Stop explanation recording
+                  </>
+                ) : (
+                  <>
+                    <Mic className="w-4 h-4" />
+                    Dictate explanation
+                  </>
+                )}
+              </button>
+              <span className="text-xs text-slate-500">
+                You can also type or edit the transcript below.
+              </span>
+            </div>
+
+            {teachBackListening && (
+              <p
+                role="status"
+                className="text-xs font-medium text-rose-700"
+              >
+                Listening for your explanation...
+              </p>
+            )}
+
             <textarea
-              rows={3}
+              rows={4}
               value={teachBack}
-              onChange={(e) => setTeachBack(e.target.value)}
+              onChange={(event) => {
+                setTeachBack(event.target.value);
+                setTeachBackInputMode('text');
+                setTeachBackResult(null);
+              }}
               placeholder="Explain what you learned..."
+              disabled={evaluating}
               className="w-full rounded-xl border border-slate-200 p-3.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             />
+
+            <button
+              onClick={handleEvaluateTeachBack}
+              disabled={!teachBack.trim() || evaluating || teachBackListening}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-semibold disabled:opacity-50"
+            >
+              <Sparkles className="w-4 h-4" />
+              {evaluating
+                ? 'Analysing Your Explanation...'
+                : 'Submit My Explanation'}
+            </button>
+
+            {teachBackError && (
+              <p className="text-sm text-rose-600 font-medium">
+                {teachBackError}
+              </p>
+            )}
+
+            {teachBackVoiceError && (
+              <p role="alert" className="text-sm text-amber-700 font-medium">
+                {teachBackVoiceError}
+              </p>
+            )}
 
           </div>
 
         </div>
       )}
 
+
+      {teachBackEvaluation && (
+        <section className="bg-white rounded-2xl border border-indigo-200 p-6 space-y-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 text-indigo-700">
+                <Sparkles className="w-5 h-5" />
+                <h2 className="font-bold text-lg">
+                  Teach-Back Evaluation
+                </h2>
+              </div>
+              <p className="mt-1 text-xs text-slate-500">
+                Conceptual understanding · {teachBackResult.attempt.input_mode ===
+                'voice_transcript'
+                  ? 'voice transcript'
+                  : 'typed explanation'}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="flex h-16 w-16 flex-col items-center justify-center rounded-full bg-indigo-50 text-indigo-800 ring-2 ring-indigo-100">
+                <span className="text-xl font-bold leading-none">
+                  {teachBackEvaluation.score}
+                </span>
+                <span className="mt-1 text-[10px]">/ 100</span>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Understanding</p>
+                <p className="font-bold capitalize text-slate-900">
+                  {teachBackEvaluation.understanding_level.replaceAll('_', ' ')}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[
+              ['Conceptual accuracy', teachBackEvaluation.conceptual_accuracy],
+              ['Completeness', teachBackEvaluation.completeness],
+              ['Clarity', teachBackEvaluation.clarity],
+            ].map(([label, score]) => (
+              <div
+                key={label}
+                className="rounded-xl border border-slate-100 bg-slate-50 p-3"
+              >
+                <p className="text-xs text-slate-500">{label}</p>
+                <p className="mt-1 font-bold text-slate-900">{score}/100</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 p-4">
+            <h3 className="text-sm font-bold text-indigo-950">
+              Personalized feedback
+            </h3>
+            <p className="mt-1 text-sm leading-relaxed text-slate-800">
+              {teachBackEvaluation.personalized_feedback}
+            </p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {[
+              [
+                'What you explained correctly',
+                teachBackEvaluation.what_was_explained_correctly,
+                'text-emerald-800',
+              ],
+              [
+                'Important ideas understood',
+                teachBackEvaluation.important_points_understood,
+                'text-emerald-800',
+              ],
+              [
+                'What is missing',
+                teachBackEvaluation.missing_concepts,
+                'text-amber-800',
+              ],
+              [
+                'Incorrect understanding',
+                teachBackEvaluation.incorrect_understanding,
+                'text-rose-800',
+              ],
+              [
+                'Suggestions for improvement',
+                teachBackEvaluation.suggestions_for_improvement,
+                'text-indigo-800',
+              ],
+            ].map(([heading, items, color]) => (
+              <div
+                key={heading}
+                className="rounded-xl border border-slate-100 p-4"
+              >
+                <h3 className={`text-sm font-bold ${color}`}>{heading}</h3>
+                {items.length > 0 ? (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                    {items.map((item, index) => (
+                      <li key={`${heading}-${index}`}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-500">
+                    No specific points to add here.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {teachBackEvaluation.misconception_analysis.misconception_detected ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
+              <h3 className="text-sm font-bold text-rose-900">
+                Misconception to work on
+              </h3>
+              <p className="mt-1 text-sm text-rose-900">
+                {teachBackEvaluation.misconception_analysis.misconception}
+              </p>
+              {teachBackEvaluation.misconception_analysis.evidence && (
+                <p className="mt-2 text-xs text-rose-800">
+                  Evidence from your explanation:{' '}
+                  “{teachBackEvaluation.misconception_analysis.evidence}”
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600">
+              {teachBackEvaluation.misconception_analysis.classification ===
+              'insufficient_evidence'
+                ? 'There was not enough evidence to identify a specific misconception.'
+                : 'No specific misconception was detected.'}
+            </p>
+          )}
+
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
+            <h3 className="text-sm font-bold text-emerald-900">
+              Recommended next activity
+            </h3>
+            <p className="mt-1 text-sm text-emerald-900">
+              {teachBackEvaluation.recommended_next_activity}
+            </p>
+          </div>
+
+          <p className="text-xs text-slate-500">
+            Saved for {teachBackResult.attempt.concept_id} at{' '}
+            {new Date(teachBackResult.attempt.timestamp).toLocaleString()}.
+          </p>
+
+          <button
+            onClick={() => {
+              setTeachBack('');
+              setTeachBackInputMode('text');
+              setTeachBackResult(null);
+              setTeachBackError('');
+              setTeachBackVoiceError('');
+              setStatus('teach_back_pending');
+            }}
+            className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold"
+          >
+            Try Another Explanation
+          </button>
+        </section>
+      )}
     </div>
   );
 }

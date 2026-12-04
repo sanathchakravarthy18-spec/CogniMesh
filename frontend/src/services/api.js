@@ -131,7 +131,7 @@ export async function getTutorExplanation(concept) {
   };
 }
 
-async function postAssessmentRequest(path, payload) {
+async function postJsonRequest(path, payload, serviceName) {
   let response;
 
   try {
@@ -142,7 +142,7 @@ async function postAssessmentRequest(path, payload) {
     });
   } catch {
     throw new Error(
-      'Could not connect to the assessment service. Check that Django is running.'
+      `Could not connect to the ${serviceName}. Check that Django is running.`
     );
   }
 
@@ -153,11 +153,15 @@ async function postAssessmentRequest(path, payload) {
     throw new Error(
       data.error ||
         data.detail ||
-        `Assessment request failed (HTTP ${response.status}).`
+        `${serviceName} request failed (HTTP ${response.status}).`
     );
   }
 
   return data;
+}
+
+function postAssessmentRequest(path, payload) {
+  return postJsonRequest(path, payload, 'assessment service');
 }
 
 // ASSESSMENT: Generate questions using this learner's stored performance.
@@ -258,23 +262,42 @@ export async function getVoiceTutorResponse({ transcript, language }) {
   return data;
 }
 
-export async function evaluateTeachBack({ conceptId, teachBackText }) {
-  const data = await tryFetch('/api/voice/teach-back/', {
-    method: 'POST',
-    body: JSON.stringify({ concept_id: conceptId, teach_back_text: teachBackText }),
-  });
-  if (data) return data;
-  const strong = teachBackText.trim().length > 25;
-  return {
-    strengths: strong
-      ? 'Clear explanation of the trigger condition and its impact on height.'
-      : 'Good start identifying the core concept.',
-    missing_ideas: strong
-      ? 'Mention the difference between single (LL/RR) and double (LR/RL) rotations.'
-      : 'Include how the balance factor threshold (|bf| > 1) triggers rebalancing.',
-    possible_misconception: strong ? 'None detected.' : 'Tree balance may be confused with a complete binary tree.',
-    next_step: 'Try one quick Assessment question on this concept to lock in mastery.',
-  };
+// TEACH-BACK: Evaluate and persist a text or voice-transcribed explanation.
+export async function evaluateTeachBack({
+  studentId = getOrCreateLearnerId(),
+  conceptId,
+  concept,
+  referenceExplanation,
+  teachBackText,
+  inputMode = 'text',
+  learnerLevel = 'beginner',
+  language = 'English',
+}) {
+  const data = await postJsonRequest(
+    '/api/tutor/socratic/follow-up/',
+    {
+      evaluation_mode: 'teach_back',
+      student_id: studentId,
+      concept_id: conceptId,
+      concept,
+      reference_explanation: referenceExplanation,
+      student_answer: teachBackText,
+      input_mode: inputMode,
+      learner_level: learnerLevel,
+      language,
+    },
+    'Socratic Co-Pilot'
+  );
+
+  if (
+    !data.evaluation ||
+    typeof data.evaluation !== 'object' ||
+    Array.isArray(data.evaluation)
+  ) {
+    throw new Error('The Teach-Back service returned no structured evaluation.');
+  }
+
+  return data;
 }
 
 export async function completeVoiceSession(payload) {

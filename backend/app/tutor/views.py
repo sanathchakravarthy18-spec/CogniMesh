@@ -8,7 +8,9 @@ from app.tutor.voice_learning_agent import process_voice_question
 from app.tutor.assessment_engine import (
     generate_questions,
     evaluate_answer,
+    evaluate_teach_back,
 )
+from intelligence.models import LearningEvent
 from intelligence.adaptive_learning import (
     get_generation_context,
     get_assessment_progress,
@@ -271,8 +273,125 @@ def voice_learning(request):
 @api_view(["POST"])
 def socratic_follow_up(request):
     """
-    Analyse the student's explanation and generate a guiding question.
+    Evaluate a Teach-Back or generate a Socratic guiding question.
     """
+
+    if request.data.get("evaluation_mode") == "teach_back":
+        student_id = request.data.get("student_id")
+        concept_id = request.data.get("concept_id")
+        concept = request.data.get("concept")
+        reference_explanation = request.data.get("reference_explanation")
+        student_answer = request.data.get("student_answer")
+        input_mode = request.data.get("input_mode", "text")
+        learner_level = request.data.get("learner_level", "beginner")
+        language = request.data.get("language", "English")
+
+        if not isinstance(concept_id, str) or not concept_id.strip():
+            return Response(
+                {"error": "A concept ID is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if len(concept_id.strip()) > 100:
+            return Response(
+                {"error": "Concept ID must be 100 characters or fewer."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if not isinstance(concept, str) or not concept.strip():
+            return Response(
+                {"error": "A concept is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if (
+            not isinstance(reference_explanation, str)
+            or not reference_explanation.strip()
+        ):
+            return Response(
+                {"error": "A reference explanation is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if not isinstance(student_answer, str) or not student_answer.strip():
+            return Response(
+                {"error": "Please explain the concept before submitting."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if not isinstance(input_mode, str) or input_mode not in {
+            "text",
+            "voice_transcript",
+        }:
+            return Response(
+                {"error": "Input mode must be text or voice_transcript."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if (
+            not isinstance(learner_level, str)
+            or not learner_level.strip()
+            or len(learner_level) > 50
+        ):
+            return Response(
+                {"error": "A valid learner level is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        if (
+            not isinstance(language, str)
+            or not language.strip()
+            or len(language) > 50
+        ):
+            return Response(
+                {"error": "A valid language is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        try:
+            student_id = validate_student_id(student_id)
+            evaluation = evaluate_teach_back(
+                concept=concept,
+                reference_explanation=reference_explanation,
+                student_explanation=student_answer,
+                learner_level=learner_level,
+                language=language,
+            )
+            event = LearningEvent.objects.create(
+                student_id=student_id,
+                concept_id=concept_id.strip(),
+                event_type="teach_back_evaluation",
+                event_data={
+                    "input_mode": input_mode,
+                    "student_explanation": student_answer.strip(),
+                    "reference_explanation": reference_explanation.strip(),
+                    "score": evaluation["score"],
+                    "understanding_level": evaluation["understanding_level"],
+                    "evaluation": evaluation,
+                },
+            )
+            return Response(
+                {
+                    "success": True,
+                    "evaluation": evaluation,
+                    "attempt": {
+                        "concept_id": event.concept_id,
+                        "score": evaluation["score"],
+                        "input_mode": input_mode,
+                        "timestamp": event.timestamp,
+                    },
+                    "analysis": evaluation["personalized_feedback"],
+                },
+                status=status.HTTP_200_OK
+            )
+        except (ValueError, TypeError) as error:
+            return Response(
+                {"error": str(error)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        except RuntimeError as error:
+            return Response(
+                {"error": str(error)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE
+            )
+        except Exception:
+            return Response(
+                {"error": "Teach-back evaluation could not be saved."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
     concept = request.data.get("concept", "")
     student_answer = request.data.get("student_answer", "")
@@ -299,8 +418,20 @@ def socratic_follow_up(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    except Exception as error:
+    except RuntimeError:
         return Response(
-            {"success": False, "error": str(error)},
+            {
+                "success": False,
+                "error": "Socratic Co-Pilot is temporarily unavailable.",
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+
+    except Exception:
+        return Response(
+            {
+                "success": False,
+                "error": "Socratic Co-Pilot request failed.",
+            },
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
