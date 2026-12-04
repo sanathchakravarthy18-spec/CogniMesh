@@ -7,6 +7,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 ).toString();
 
 const GEMINI_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
+const API_BASE = 'http://127.0.0.1:8000';
 
 const SAMPLE_CONCEPTS = [
   {
@@ -71,6 +72,19 @@ const DEFAULT_REPLAY = [
     created_at: '2026-12-03 18:05',
   },
 ];
+
+const LEARNER_ID_STORAGE_KEY = 'cognimesh_learner_id';
+
+export function getOrCreateLearnerId() {
+  let learnerId = localStorage.getItem(LEARNER_ID_STORAGE_KEY);
+  if (!learnerId) {
+    learnerId =
+      globalThis.crypto?.randomUUID?.() ||
+      `learner-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    localStorage.setItem(LEARNER_ID_STORAGE_KEY, learnerId);
+  }
+  return learnerId;
+}
 
 async function callGemini(prompt) {
   if (!GEMINI_KEY) return null;
@@ -300,49 +314,177 @@ export async function getTutorExplanation(concept) {
   };
 }
 
-export async function getVoiceTutorResponse({ conceptId, conceptTitle, transcript, language }) {
-  const aiText = await callGemini(
-    `You are CogniMesh Voice Learning Agent (${language}). Concept: "${conceptTitle}" (${conceptId}). Student asked: "${transcript}". Give a clear explanation, a short example, and a teach-back question.`
-  );
-  if (aiText) {
-    return {
-      explanation: aiText,
-      example: `Test "${conceptTitle}" on a small concrete example.`,
-      takeaway: `State the governing rule for ${conceptTitle} clearly.`,
-      teach_back_question: `How would you explain ${conceptTitle} in your own words?`,
-    };
+async function postJsonRequest(path, payload, serviceName) {
+  let response;
+
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error(
+      `Could not connect to the ${serviceName}. Check that Django is running.`
+    );
   }
-  return {
-    explanation: `Regarding "${conceptTitle}" and "${transcript}", focus on the state transition and governing condition at each step.`,
-    example: `Trace "${conceptTitle}" on a small input and check how the invariant holds.`,
-    takeaway: `State the main rule for ${conceptTitle} clearly before generalizing.`,
-    teach_back_question: `How would you explain ${conceptTitle} in your own words?`,
-  };
+
+  const parsedData = await response.json().catch(() => ({}));
+  const data = parsedData && typeof parsedData === 'object' ? parsedData : {};
+
+  if (!response.ok) {
+    throw new Error(
+      data.error ||
+        data.detail ||
+        `${serviceName} request failed (HTTP ${response.status}).`
+    );
+  }
+
+  return data;
 }
 
-export async function evaluateTeachBack({ conceptId, teachBackText }) {
-  const aiText = await callGemini(
-    `Evaluate this student teach-back for concept ${conceptId}: "${teachBackText}". Mention strengths, missing ideas, possible misconceptions, and next step.`
+function postAssessmentRequest(path, payload) {
+  return postJsonRequest(path, payload, 'assessment service');
+}
+
+// ASSESSMENT: Generate questions using this learner's stored performance.
+export async function generateAdaptiveAssessment({
+  studentId,
+  conceptId,
+  conceptTitle,
+  conceptDescription = '',
+  prerequisiteConcepts = [],
+  learnerLevel = 'beginner',
+  difficulty = 'easy',
+  numQuestions = 1,
+}) {
+  const data = await postAssessmentRequest(
+    '/api/tutor/assessment/generate/',
+    {
+      student_id: studentId,
+      concept_id: conceptId,
+      concept: conceptTitle,
+      concept_title: conceptTitle,
+      concept_description: conceptDescription,
+      prerequisite_concepts: prerequisiteConcepts,
+      learner_level: learnerLevel,
+      difficulty,
+      num_questions: numQuestions,
+    }
   );
-  if (aiText) {
-    return {
-      strengths: aiText,
-      missing_ideas: 'Review edge cases and complexity trade-offs.',
-      possible_misconception: 'None detected beyond notes above.',
-      next_step: 'Open Cognitive Replay or run an Assessment check.',
-    };
+
+  if (!Array.isArray(data.questions) || data.questions.length === 0) {
+    throw new Error('The assessment service returned no questions.');
   }
-  const strong = teachBackText.trim().length > 25;
-  return {
-    strengths: strong
-      ? 'Clear explanation of the core mechanism and why it matters.'
-      : 'Good start identifying the main idea.',
-    missing_ideas: strong
-      ? 'Add a concrete edge case or trade-off to complete the explanation.'
-      : 'Include the key condition and step-by-step effect.',
-    possible_misconception: strong ? 'None detected.' : 'Explanation is brief; verify edge cases.',
-    next_step: 'Review in Cognitive Replay or run an Assessment check.',
+
+  if (!data.progress?.selected_concept) {
+    throw new Error('The assessment service returned no learner progress.');
+  }
+
+  return data;
+}
+
+// ASSESSMENT: Evaluate an answer and save its adaptive history.
+export async function evaluateAssessmentAnswer({
+  studentId,
+  conceptId,
+  question,
+  studentAnswer,
+  learnerLevel = 'beginner',
+}) {
+  const data = await postAssessmentRequest(
+    '/api/tutor/assessment/evaluate/',
+    {
+      student_id: studentId,
+      concept_id: conceptId,
+      question,
+      student_answer: studentAnswer,
+      learner_level: learnerLevel,
+    }
+  );
+
+  if (
+    !data.misconception_analysis ||
+    typeof data.misconception_analysis !== 'object' ||
+    Array.isArray(data.misconception_analysis)
+  ) {
+    throw new Error(
+      'The assessment service returned no misconception analysis.'
+    );
+  }
+
+  return data;
+}
+
+// VOICE LEARNING AGENT: Ask the AI Tutor (runs in the Django backend).
+export async function getVoiceTutorResponse({
+  conceptId,
+  conceptTitle,
+  transcript,
+  language,
+  learnerLevel = 'beginner',
+}) {
+  const languageNames = {
+    'en-IN': 'English',
+    'kn-IN': 'Kannada',
+    'hi-IN': 'Hindi',
   };
+
+  const data = await postJsonRequest(
+    '/api/tutor/voice/ask/',
+    {
+      transcript,
+      concept_id: conceptId,
+      concept: conceptTitle,
+      learner_level: learnerLevel,
+      language: languageNames[language] || language || 'English',
+    },
+    'AI Voice Tutor'
+  );
+
+  if (data.success === false) {
+    throw new Error(data.error || 'Voice request failed.');
+  }
+
+  return data;
+}
+
+// TEACH-BACK: Evaluate and persist a text or voice-transcribed explanation.
+export async function evaluateTeachBack({
+  studentId = getOrCreateLearnerId(),
+  conceptId,
+  concept,
+  referenceExplanation,
+  teachBackText,
+  inputMode = 'text',
+  learnerLevel = 'beginner',
+  language = 'English',
+}) {
+  const data = await postJsonRequest(
+    '/api/tutor/socratic/follow-up/',
+    {
+      evaluation_mode: 'teach_back',
+      student_id: studentId,
+      concept_id: conceptId,
+      concept,
+      reference_explanation: referenceExplanation,
+      student_answer: teachBackText,
+      input_mode: inputMode,
+      learner_level: learnerLevel,
+      language,
+    },
+    'Socratic Co-Pilot'
+  );
+
+  if (
+    !data.evaluation ||
+    typeof data.evaluation !== 'object' ||
+    Array.isArray(data.evaluation)
+  ) {
+    throw new Error('The Teach-Back service returned no structured evaluation.');
+  }
+
+  return data;
 }
 
 export async function completeVoiceSession(payload) {
