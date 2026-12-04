@@ -2,15 +2,22 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Mic, Sparkles, CheckCircle2 } from 'lucide-react';
 
+const DEMO_STUDENT_ID = 'STUDENT_TEST';
+
 export default function Login() {
   const [showPass, setShowPass] = useState(false);
-  const [email, setEmail] = useState('aarav.sharma@cognimesh.edu');
-  const [password, setPassword] = useState('CogniMesh2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const navigate = useNavigate();
+
+  const enterStudentDemo = () => {
+    localStorage.setItem('cognimesh_student_id', DEMO_STUDENT_ID);
+    navigate('/');
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    navigate('/');
+    enterStudentDemo();
   };
 
   return (
@@ -29,6 +36,9 @@ export default function Login() {
           <p className="text-sm text-slate-500 mt-1.5">
             Sign in to access your Concept Graph, Voice Learning Agent, and Skill Passport.
           </p>
+          <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3 mt-4">
+            Demo only: this screen does not authenticate accounts. Learning data uses a temporary local demo student ID.
+          </p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-4">
             <div>
@@ -39,6 +49,7 @@ export default function Login() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                placeholder="Not used for demo authentication"
                 className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
@@ -52,6 +63,7 @@ export default function Login() {
                   type={showPass ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Not used for demo authentication"
                   className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm pr-11 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
@@ -68,7 +80,7 @@ export default function Login() {
               type="submit"
               className="w-full py-3 rounded-xl bg-[#4338CA] hover:bg-[#3730A3] text-white font-semibold text-sm shadow-md shadow-indigo-600/20 transition"
             >
-              Log In as Student
+              Continue in Demo Mode
             </button>
           </form>
 
@@ -79,12 +91,12 @@ export default function Login() {
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <button
-              onClick={() => navigate('/')}
-              className="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+           <button
+            onClick={enterStudentDemo}
+            className="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
             >
-              Student Portal
-            </button>
+            Student Portal
+          </button>
             <button
               onClick={() => navigate('/faculty')}
               className="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"

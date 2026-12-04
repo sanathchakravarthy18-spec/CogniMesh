@@ -161,3 +161,36 @@ export async function analyzeTeachBack({ concept, studentAnswer, originalQuestio
 
   return readJson(response, 'Teach-back analysis failed');
 }
+
+export async function getLearningMastery(studentId) {
+  const id = studentId || localStorage.getItem('cognimesh_student_id');
+  if (!id) return { learning_twin: [] };
+  const response = await fetch(`${API_BASE}/api/learning/mastery/?student_id=${encodeURIComponent(id)}`);
+  return readJson(response, 'Unable to load learning mastery');
+}
+
+export async function getLearningHistory(studentId) {
+  const id = studentId || localStorage.getItem('cognimesh_student_id');
+  if (!id) return { history: [], total_sessions: 0 };
+  const response = await fetch(`${API_BASE}/api/learning/history/?student_id=${encodeURIComponent(id)}`);
+  return readJson(response, 'Unable to load learning history');
+}
+
+export async function getKnowledgeGaps(studentId) {
+  const id = studentId || localStorage.getItem('cognimesh_student_id');
+  if (!id) return { knowledge_gaps: [] };
+  const response = await fetch(`${API_BASE}/api/learning/gaps/?student_id=${encodeURIComponent(id)}`);
+  return readJson(response, 'Unable to load knowledge gaps');
+}
+
+export async function getFacultyAnalytics() {
+  const response = await fetch(`${API_BASE}/api/faculty/analytics/`);
+  return readJson(response, 'Unable to load faculty analytics');
+}
+
+export async function getSkillPassport(studentId) {
+  const id = studentId || localStorage.getItem('cognimesh_student_id');
+  if (!id) return { skills: [] };
+  const response = await fetch(`${API_BASE}/api/passport/?student_id=${encodeURIComponent(id)}`);
+  return readJson(response, 'Unable to load skill passport');
+}
