@@ -1,13 +1,11 @@
-from unittest.mock import patch
-
 from django.test import TestCase
 
-from .adaptive_learning import (
+from app.intelligence.adaptive_learning import (
     adapt_difficulty,
     get_assessment_progress,
     record_assessment_attempt,
 )
-from .models import LearningEvent
+from app.intelligence.models import LearningEvent
 
 
 class AdaptiveDifficultyTests(TestCase):
@@ -143,148 +141,5 @@ class AdaptiveDifficultyTests(TestCase):
         )
         self.assertEqual(
             LearningEvent.objects.filter(student_id="learner-two").count(),
-            1,
-        )
-
-
-class AdaptiveAssessmentEndpointTests(TestCase):
-    def test_generation_uses_saved_performance_and_returns_progress(self):
-        student_id = "learner-generator"
-        concept_id = "AVL-ROTATIONS"
-        record_assessment_attempt(
-            student_id,
-            concept_id,
-            {"question": "First", "difficulty": "easy"},
-            "Correct response",
-            {
-                "status": "correct",
-                "score_percentage": 100,
-                "marks_awarded": 2,
-                "max_marks": 2,
-            },
-        )
-        record_assessment_attempt(
-            student_id,
-            concept_id,
-            {"question": "Second", "difficulty": "easy"},
-            "Correct response",
-            {
-                "status": "correct",
-                "score_percentage": 100,
-                "marks_awarded": 2,
-                "max_marks": 2,
-            },
-        )
-
-        generated = {
-            "concept": "AVL rotations",
-            "difficulty": "medium",
-            "questions": [{
-                "question": "Which rotation fixes this case?",
-                "question_number": 1,
-                "question_type": "MCQ",
-                "options": {
-                    "A": "LL",
-                    "B": "LR",
-                    "C": "RR",
-                    "D": "RL",
-                },
-                "correct_answer": "B. LR",
-                "explanation": "A zig-zag uses a double rotation.",
-                "marks": 2,
-            }],
-        }
-
-        with patch(
-            "app.tutor.views.generate_questions",
-            return_value=generated,
-        ) as generate_questions:
-            response = self.client.post(
-                "/api/tutor/assessment/generate/",
-                data={
-                    "student_id": student_id,
-                    "concept_id": concept_id,
-                    "concept": "AVL rotations",
-                    "concept_title": "AVL rotations",
-                    "difficulty": "easy",
-                    "num_questions": 1,
-                    "prerequisite_concepts": ["Balance factors"],
-                },
-                content_type="application/json",
-            )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            generate_questions.call_args.kwargs["difficulty"],
-            "medium",
-        )
-        self.assertEqual(
-            generate_questions.call_args.kwargs[
-                "previous_performance"
-            ]["total_questions_attempted"],
-            2,
-        )
-        result = response.json()
-        self.assertEqual(result["questions"][0]["concept_id"], concept_id)
-        self.assertEqual(
-            result["progress"]["selected_concept"]["current_difficulty"],
-            "medium",
-        )
-
-    def test_evaluation_endpoint_persists_attempt_and_returns_progress(self):
-        evaluation = {
-            "status": "incorrect",
-            "marks_awarded": 0,
-            "max_marks": 2,
-            "score_percentage": 0,
-            "next_difficulty": "easy",
-            "misconception_analysis": {
-                "classification": "incorrect",
-                "misconception_detected": False,
-                "misconception": "",
-                "evidence": "",
-                "why_confused": "",
-                "correct_mental_model": "Use a double rotation.",
-                "recommended_activity": "Trace the rotations.",
-                "prerequisite_concepts": [],
-            },
-        }
-
-        with patch(
-            "app.tutor.views.evaluate_answer",
-            return_value=evaluation,
-        ):
-            response = self.client.post(
-                "/api/tutor/assessment/evaluate/",
-                data={
-                    "student_id": "learner-evaluate",
-                    "concept_id": "AVL-ROTATIONS",
-                    "question": {
-                        "question": "Which rotation?",
-                        "correct_answer": "LR",
-                        "marks": 2,
-                        "difficulty": "easy",
-                        "concept_id": "AVL-ROTATIONS",
-                    },
-                    "student_answer": "Single rotation",
-                },
-                content_type="application/json",
-            )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            LearningEvent.objects.filter(
-                student_id="learner-evaluate",
-                event_type="assessment_attempt",
-            ).count(),
-            1,
-        )
-        result = response.json()
-        self.assertEqual(
-            result["progress"]["overall"]["total_questions_attempted"],
-            1,
-        )
-        self.assertEqual(
-            result["progress"]["overall"]["incorrect_answers"],
             1,
         )

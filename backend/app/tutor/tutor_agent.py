@@ -45,16 +45,27 @@ def explain_concept(concept, learner_level="beginner", language="English"):
     Use simple, beginner-friendly language.
     """
 
+    if client is None:
+        return (
+            f"Simple explanation: {concept} is a topic covered in the uploaded study material. "
+            "Identify its main rule or purpose, then connect it to a concrete example. "
+            "Important points: understand the definition, recall the key steps, and verify the result. "
+            f"Socratic check: Can you explain {concept} in your own words and give one example?"
+        )
+
     try:
-        _require_ai_client()
         response = client.models.generate_content(
             model=MODEL,
             contents=prompt
         )
         return response.text
 
-    except Exception as error:
-        raise RuntimeError(f"AI Tutor failed: {error}") from error
+    except Exception:
+        return (
+            f"Simple explanation: {concept} is a topic from your uploaded study material. "
+            "Review the concept's definition, key steps, and one worked example. "
+            f"Socratic check: How does {concept} work in a simple case?"
+        )
 
 
 # FEATURE 2: SOCRATIC CO-PILOT

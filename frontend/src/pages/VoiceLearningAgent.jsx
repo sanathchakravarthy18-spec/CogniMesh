@@ -11,10 +11,10 @@ import {
   VolumeX,
 } from 'lucide-react';
 import {
-  analyzeTeachBack,
   getConcepts,
   getVoiceTutorResponse,
 } from '../services/api';
+import TeachBackStudio from '../components/TeachBackStudio';
 
 const LANGUAGE_NAMES = {
   'en-IN': 'English',
@@ -48,25 +48,24 @@ function cleanTextForSpeech(text) {
 
 export default function VoiceLearningAgent() {
   const [concepts, setConcepts] = useState([]);
-  const [conceptId, setConceptId] = useState('DSA-M2-C04');
+  const [conceptId, setConceptId] = useState('');
   const [language, setLanguage] = useState('en-IN');
   const [status, setStatus] = useState('idle');
-  const [inputMode, setInputMode] = useState('voice');
   const [transcript, setTranscript] = useState('');
   const [tutorReply, setTutorReply] = useState('');
-  const [teachBack, setTeachBack] = useState('');
   const [micError, setMicError] = useState('');
   const [apiError, setApiError] = useState('');
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [teachBackAnalysis, setTeachBackAnalysis] = useState('');
-  const [analyzingTeachBack, setAnalyzingTeachBack] = useState(false);
 
   const recognitionRef = useRef(null);
 
   useEffect(() => {
     getConcepts()
-      .then((data) => setConcepts(Array.isArray(data) ? data : []))
+      .then((data) => {
+        const availableConcepts = Array.isArray(data) ? data : [];
+        setConcepts(availableConcepts);
+      })
       .catch(() => setConcepts([]));
 
     return () => {
@@ -77,12 +76,6 @@ export default function VoiceLearningAgent() {
       window.speechSynthesis?.cancel();
     };
   }, []);
-
-  // Stop speech whenever the selected language changes.
-  useEffect(() => {
-    window.speechSynthesis?.cancel();
-    setSpeaking(false);
-  }, [language]);
 
   const releaseMic = () => {
     if (recognitionRef.current) {
@@ -98,9 +91,7 @@ export default function VoiceLearningAgent() {
     setMicError('');
     setApiError('');
     setTutorReply('');
-    setTeachBack('');
     setTranscript('');
-    setInputMode('voice');
 
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -109,7 +100,6 @@ export default function VoiceLearningAgent() {
       setMicError(
         'Speech recognition is not supported in this browser. Use Google Chrome or type your question.'
       );
-      setInputMode('text');
       setStatus('transcript_review');
       return;
     }
@@ -162,7 +152,6 @@ export default function VoiceLearningAgent() {
 
   const handleSwitchToTyped = () => {
     releaseMic();
-    setInputMode('text');
     setStatus('transcript_review');
     setMicError('');
   };
@@ -175,10 +164,8 @@ export default function VoiceLearningAgent() {
     setStatus('idle');
     setTranscript('');
     setTutorReply('');
-    setTeachBack('');
     setApiError('');
     setMicError('');
-    setTeachBackAnalysis('');
   };
 
   const handleConfirmTranscript = async () => {
@@ -257,31 +244,10 @@ export default function VoiceLearningAgent() {
     window.speechSynthesis.speak(utterance);
   };
 
-  const handleAnalyzeTeachBack = async () => {
-    if (!teachBack.trim()) {
-      setApiError('Explain your understanding before submitting.');
-      return;
-    }
-
-    setAnalyzingTeachBack(true);
-    setApiError('');
-
-    try {
-      const selectedConcept = concepts.find((item) => item.concept_id === conceptId);
-      const result = await analyzeTeachBack({
-        concept: selectedConcept?.title || transcript,
-        studentAnswer: teachBack.trim(),
-        originalQuestion: transcript,
-        language: LANGUAGE_NAMES[language],
-      });
-
-      setTeachBackAnalysis(result.analysis || 'The tutor returned no analysis.');
-    } catch (error) {
-      setApiError(error.message || 'Could not analyze your explanation.');
-    } finally {
-      setAnalyzingTeachBack(false);
-    }
-  };
+  const selectedConceptId = concepts.some((item) => item.concept_id === conceptId)
+    ? conceptId
+    : concepts[0]?.concept_id || '';
+  const selectedConcept = concepts.find((item) => item.concept_id === selectedConceptId) || null;
 
   return (
     <div className="p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
@@ -319,7 +285,7 @@ export default function VoiceLearningAgent() {
             </label>
 
             <select
-              value={conceptId}
+              value={selectedConceptId}
               onChange={(e) => setConceptId(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
             >
@@ -333,7 +299,7 @@ export default function VoiceLearningAgent() {
               ))}
 
               {concepts.length === 0 && (
-                <option value="DSA-M2-C04">
+                <option value="">
                   General concept
                 </option>
               )}
@@ -347,7 +313,11 @@ export default function VoiceLearningAgent() {
 
             <select
               value={language}
-              onChange={(e) => setLanguage(e.target.value)}
+              onChange={(e) => {
+                window.speechSynthesis?.cancel();
+                setSpeaking(false);
+                setLanguage(e.target.value);
+              }}
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
             >
               <option value="en-IN">English</option>
@@ -412,6 +382,12 @@ export default function VoiceLearningAgent() {
         )}
 
       </div>
+
+      <TeachBackStudio
+        key={selectedConceptId}
+        concept={selectedConcept}
+        language={language}
+      />
 
       {/* Question input */}
       {(status === 'transcript_review' || status === 'listening' || tutorReply) && (
@@ -486,48 +462,6 @@ export default function VoiceLearningAgent() {
           <p className="text-xs text-slate-500">
             Selected speech language: {LANGUAGE_NAMES[language]}
           </p>
-
-          <div className="space-y-2">
-
-            <label className="block text-sm font-bold text-slate-900">
-              3. Check Your Understanding
-            </label>
-
-            <p className="text-xs text-slate-500">
-              Explain the concept in your own words. This is your learning reflection.
-            </p>
-
-            <textarea
-              rows={3}
-              value={teachBack}
-              onChange={(e) => setTeachBack(e.target.value)}
-              placeholder="Explain what you learned..."
-              className="w-full rounded-xl border border-slate-200 p-3.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            />
-
-            <button
-              onClick={handleAnalyzeTeachBack}
-              disabled={!teachBack.trim() || analyzingTeachBack}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold disabled:opacity-50"
-            >
-              <Send className="w-4 h-4" />
-              {analyzingTeachBack ? 'Analyzing...' : 'Submit & Analyze'}
-            </button>
-
-            {apiError && (
-              <p className="text-sm text-rose-600 font-medium">
-                {apiError}
-              </p>
-            )}
-
-            {teachBackAnalysis && (
-              <div className="p-4 rounded-xl bg-green-50 border border-green-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
-                {teachBackAnalysis}
-              </div>
-            )}
-
-          </div>
-
         </div>
       )}
 

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Mic, HelpCircle } from 'lucide-react';
+import { Sparkles, Mic, HelpCircle, FileUp } from 'lucide-react';
 import ConceptGraph from '../components/ConceptGraph';
 import { getConcepts, getTutorExplanation } from '../services/api';
 
 export default function LearningStudio() {
+  const isFaculty = localStorage.getItem('cognimesh_user_role') === 'faculty';
   const [concepts, setConcepts] = useState([]);
   const [selected, setSelected] = useState(null);
   const [tutor, setTutor] = useState(null);
@@ -38,11 +39,11 @@ export default function LearningStudio() {
           </h1>
         </div>
         <Link
-          to="/voice"
+          to={isFaculty ? '/syllabus' : '/voice'}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700"
         >
-          <Mic className="w-4 h-4" />
-          Open Voice Learning Agent
+          {isFaculty ? <FileUp className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          {isFaculty ? 'Manage Syllabus' : 'Open Voice Learning Agent'}
         </Link>
       </div>
 

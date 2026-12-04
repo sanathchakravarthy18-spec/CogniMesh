@@ -8,16 +8,22 @@ export default function Login() {
   const [showPass, setShowPass] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [roleChoice, setRoleChoice] = useState('student');
   const navigate = useNavigate();
 
-  const enterStudentDemo = () => {
-    localStorage.setItem('cognimesh_student_id', DEMO_STUDENT_ID);
-    navigate('/');
+  const enterWorkspace = (role) => {
+    localStorage.setItem('cognimesh_user_role', role);
+    if (role === 'student') {
+      localStorage.setItem('cognimesh_student_id', DEMO_STUDENT_ID);
+      navigate('/');
+    } else {
+      navigate('/faculty');
+    }
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    enterStudentDemo();
+    enterWorkspace(roleChoice);
   };
 
   return (
@@ -41,6 +47,20 @@ export default function Login() {
           </p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+            <div>
+              <label htmlFor="workspace-role" className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Open workspace
+              </label>
+              <select
+                id="workspace-role"
+                value={roleChoice}
+                onChange={(e) => setRoleChoice(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="student">Student workspace</option>
+                <option value="faculty">Faculty workspace</option>
+              </select>
+            </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 University Email
@@ -91,17 +111,19 @@ export default function Login() {
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-3">
-           <button
-            onClick={enterStudentDemo}
-            className="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-            >
-            Student Portal
-          </button>
             <button
-              onClick={() => navigate('/faculty')}
+              type="button"
+              onClick={() => enterWorkspace('student')}
               className="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
             >
-              Faculty Console
+              Student Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() => enterWorkspace('faculty')}
+              className="py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+            >
+              Faculty Workspace
             </button>
           </div>
         </div>

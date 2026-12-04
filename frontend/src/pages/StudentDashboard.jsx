@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Award,
   Clock,
+  GraduationCap,
   GitBranch,
   Mic,
   SlidersHorizontal,
@@ -118,6 +119,13 @@ export default function StudentDashboard() {
           >
             <Mic className="w-4 h-4" />
             Start Voice Agent
+          </Link>
+          <Link
+            to="/viva"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-sm hover:bg-slate-800 transition"
+          >
+            <GraduationCap className="w-4 h-4" />
+            AI Viva
           </Link>
         </div>
       </div>

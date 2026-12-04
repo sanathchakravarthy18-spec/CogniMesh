@@ -65,8 +65,12 @@ export async function getVoiceTutorResponse({ transcript, language }) {
   return readJson(response, 'Voice tutor request failed');
 }
 
-export async function generateAssessment(concept, difficulty = 'easy') {
-  if (!concept?.title) {
+export async function generateAssessment(
+  concept,
+  difficulty = 'easy',
+  { studentId, attemptId } = {}
+) {
+  if (!concept?.concept_id || !studentId || !attemptId) {
     throw new Error('Select a syllabus concept first.');
   }
 
@@ -74,6 +78,9 @@ export async function generateAssessment(concept, difficulty = 'easy') {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
+      student_id: studentId,
+      concept_id: concept.concept_id,
+      attempt_id: attemptId,
       concept: concept.title,
       learner_level: 'beginner',
       difficulty,
@@ -84,18 +91,43 @@ export async function generateAssessment(concept, difficulty = 'easy') {
   return readJson(response, 'Assessment generation failed');
 }
 
-export async function evaluateAssessment(question, studentAnswer) {
+export async function evaluateAssessment(attemptId, question, studentAnswer, studentId) {
+  if (!attemptId || !question?.question_number || !studentId) {
+    throw new Error('Assessment attempt or question is missing.');
+  }
+
   const response = await fetch(`${API_BASE}/api/tutor/assessment/evaluate/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      question,
+      student_id: studentId,
+      attempt_id: attemptId,
+      question_number: question.question_number,
       student_answer: studentAnswer,
       learner_level: 'beginner',
     }),
   });
 
   return readJson(response, 'Answer evaluation failed');
+}
+
+export async function trackAssessmentIntegrityEvent({
+  studentId,
+  conceptId,
+  attemptId,
+  eventType,
+}) {
+  const response = await fetch(`${API_BASE}/api/tutor/assessment/integrity-event/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      student_id: studentId,
+      concept_id: conceptId,
+      attempt_id: attemptId,
+      event_type: eventType,
+    }),
+  });
+  return readJson(response, 'Unable to save assessment integrity event');
 }
 
 export async function getReplayEvents(studentId = 'demo-student') {
@@ -162,6 +194,41 @@ export async function analyzeTeachBack({ concept, studentAnswer, originalQuestio
   return readJson(response, 'Teach-back analysis failed');
 }
 
+export async function evaluateTeachBack({
+  conceptId,
+  concept,
+  referenceExplanation,
+  studentAnswer,
+  originalQuestion = '',
+  language = 'English',
+  learningPreference = 'mixed',
+  inputMode = 'typed',
+}) {
+  if (!conceptId || !concept || !studentAnswer?.trim()) {
+    throw new Error('Select a taught concept and explain your understanding first.');
+  }
+
+  const studentId = localStorage.getItem('cognimesh_student_id') || 'demo-student';
+  const response = await fetch(`${API_BASE}/api/tutor/socratic/follow-up/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      evaluation_mode: 'teach_back',
+      student_id: studentId,
+      concept_id: conceptId,
+      concept,
+      reference_explanation: referenceExplanation,
+      student_answer: studentAnswer,
+      original_question: originalQuestion,
+      language,
+      learning_preference: learningPreference,
+      input_mode: inputMode,
+    }),
+  });
+
+  return readJson(response, 'Teach-back evaluation failed');
+}
+
 export async function getLearningMastery(studentId) {
   const id = studentId || localStorage.getItem('cognimesh_student_id');
   if (!id) return { learning_twin: [] };
@@ -188,9 +255,130 @@ export async function getFacultyAnalytics() {
   return readJson(response, 'Unable to load faculty analytics');
 }
 
+export async function getGradebookClasses() {
+  const response = await fetch(`${API_BASE}/api/faculty/gradebook/classes/`);
+  return readJson(response, 'Unable to load classes');
+}
+
+export async function createGradebookClass(classData) {
+  const response = await fetch(`${API_BASE}/api/faculty/gradebook/classes/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(classData),
+  });
+  return readJson(response, 'Unable to create class');
+}
+
+export async function getGradebookClass(classId) {
+  const response = await fetch(
+    `${API_BASE}/api/faculty/gradebook/classes/${encodeURIComponent(classId)}/`
+  );
+  return readJson(response, 'Unable to load class gradebook');
+}
+
+export async function addGradebookStudent(classId, student) {
+  const response = await fetch(
+    `${API_BASE}/api/faculty/gradebook/classes/${encodeURIComponent(classId)}/students/`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(student),
+    }
+  );
+  return readJson(response, 'Unable to add student');
+}
+
+export async function createGradebookItem(classId, item) {
+  const response = await fetch(
+    `${API_BASE}/api/faculty/gradebook/classes/${encodeURIComponent(classId)}/items/`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(item),
+    }
+  );
+  return readJson(response, 'Unable to create assessment');
+}
+
+export async function saveGradebookGrade(grade) {
+  const response = await fetch(`${API_BASE}/api/faculty/gradebook/grades/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(grade),
+  });
+  return readJson(response, 'Unable to save grade');
+}
+
+export async function requestGradeSuggestion(grade) {
+  const response = await fetch(`${API_BASE}/api/faculty/gradebook/ai-suggestion/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(grade),
+  });
+  return readJson(response, 'Unable to get AI grading suggestion');
+}
+
 export async function getSkillPassport(studentId) {
   const id = studentId || localStorage.getItem('cognimesh_student_id');
   if (!id) return { skills: [] };
   const response = await fetch(`${API_BASE}/api/passport/?student_id=${encodeURIComponent(id)}`);
   return readJson(response, 'Unable to load skill passport');
+}
+
+export async function getVivaTopics() {
+  const response = await fetch(`${API_BASE}/api/tutor/viva/topics/`);
+  return readJson(response, 'Unable to load viva topics');
+}
+
+export async function startViva({ studentId, conceptId, difficulty, durationMinutes }) {
+  const response = await fetch(`${API_BASE}/api/tutor/viva/start/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      student_id: studentId,
+      concept_id: conceptId,
+      difficulty,
+      duration_minutes: durationMinutes,
+    }),
+  });
+  return readJson(response, 'Unable to start AI Viva');
+}
+
+export async function submitVivaAnswer(sessionId, studentId, answer) {
+  const response = await fetch(
+    `${API_BASE}/api/tutor/viva/${encodeURIComponent(sessionId)}/answer/`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ student_id: studentId, answer }),
+    }
+  );
+  return readJson(response, 'Unable to submit viva answer');
+}
+
+export async function endViva(sessionId, studentId) {
+  const response = await fetch(
+    `${API_BASE}/api/tutor/viva/${encodeURIComponent(sessionId)}/end/`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ student_id: studentId }),
+    }
+  );
+  return readJson(response, 'Unable to end AI Viva');
+}
+
+export async function getVivaHistory(studentId = localStorage.getItem('cognimesh_student_id')) {
+  if (!studentId) return { sessions: [] };
+  const response = await fetch(
+    `${API_BASE}/api/tutor/viva/history/?student_id=${encodeURIComponent(studentId)}`
+  );
+  return readJson(response, 'Unable to load viva history');
+}
+
+export async function getVivaReport(sessionId, studentId = localStorage.getItem('cognimesh_student_id')) {
+  const response = await fetch(
+    `${API_BASE}/api/tutor/viva/${encodeURIComponent(sessionId)}/report/?student_id=${encodeURIComponent(studentId || '')}`
+  );
+  return readJson(response, 'Unable to load viva report');
 }

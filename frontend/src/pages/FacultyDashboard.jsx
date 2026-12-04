@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, BookOpen, Clock, FileUp, Users } from 'lucide-react';
+import { Activity, BookOpen, BookOpenCheck, Clock, FileUp, Users } from 'lucide-react';
 import { getFacultyAnalytics } from '../services/api';
 
 function MetricCard({ label, value, detail, Icon }) {
@@ -50,13 +50,22 @@ export default function FacultyDashboard() {
             Aggregates returned by the CogniMesh learning database.
           </p>
         </div>
-        <Link
-          to="/syllabus"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-semibold shadow-sm shadow-indigo-600/25 hover:opacity-95 transition"
-        >
-          <FileUp className="w-4 h-4" />
-          Upload Syllabus PDF
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/faculty/gradebook"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-xs font-semibold shadow-sm shadow-indigo-600/25 hover:opacity-95 transition"
+          >
+            <BookOpenCheck className="w-4 h-4" />
+            Manage Class Grades
+          </Link>
+          <Link
+            to="/syllabus"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+          >
+            <FileUp className="w-4 h-4" />
+            Upload Syllabus PDF
+          </Link>
+        </div>
       </div>
 
       <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">

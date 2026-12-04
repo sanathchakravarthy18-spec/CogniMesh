@@ -11,7 +11,10 @@ export default function SkillPassport() {
     let active = true;
     getSkillPassport()
       .then((data) => {
-        if (active) setSkills(data.skill_passport);
+        if (!Array.isArray(data.skills)) {
+          throw new Error('The Skill Passport API returned an invalid skills list.');
+        }
+        if (active) setSkills(data.skills);
       })
       .catch((requestError) => {
         if (active) setError(requestError.message || 'Unable to load verified skills.');
@@ -69,11 +72,11 @@ export default function SkillPassport() {
                     <Award className="w-6 h-6" />
                   </div>
                   <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
-                    {skill.achievement}
+                    {skill.verification_status}
                   </span>
                 </div>
                 <div>
-                  <h2 className="text-lg font-mono font-bold text-slate-900">{skill.concept_id}</h2>
+                  <h2 className="text-lg font-bold text-slate-900">{skill.skill_name || skill.concept_id}</h2>
                 </div>
               </div>
               <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">

@@ -13,6 +13,11 @@ urlpatterns = [
         name="evaluate_assessment"
     ),
     path(
+        "assessment/integrity-event/",
+        views.assessment_integrity_event,
+        name="assessment_integrity_event",
+    ),
+    path(
         "voice/ask/",
         views.voice_learning,
         name="voice_learning"
@@ -22,4 +27,15 @@ urlpatterns = [
         views.analyze_teach_back,
         name="analyze_teach_back"
     ),
+    path(
+        "socratic/follow-up/",
+        views.socratic_teach_back,
+        name="socratic_teach_back",
+    ),
+    path("viva/topics/", views.viva_topics, name="viva_topics"),
+    path("viva/start/", views.start_viva, name="start_viva"),
+    path("viva/history/", views.viva_history, name="viva_history"),
+    path("viva/<uuid:session_id>/answer/", views.viva_answer, name="viva_answer"),
+    path("viva/<uuid:session_id>/end/", views.end_viva, name="end_viva"),
+    path("viva/<uuid:session_id>/report/", views.viva_report, name="viva_report"),
 ]
