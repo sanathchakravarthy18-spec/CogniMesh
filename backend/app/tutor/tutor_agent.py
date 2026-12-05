@@ -26,6 +26,10 @@ def explain_concept(concept, learner_level="beginner", language="English"):
 
     if not concept or not concept.strip():
         raise ValueError("Please provide a concept to explain.")
+    if client is None:
+        raise RuntimeError(
+            "GEMINI_API_KEY is not configured in backend/.env"
+        )
 
     prompt = f"""
     You are CogniMesh AI Tutor.
@@ -73,6 +77,10 @@ def generate_follow_up(concept, student_answer, original_question=""):
 
     if not concept or not concept.strip():
         raise ValueError("Please provide a concept.")
+    if client is None:
+        raise RuntimeError(
+            "GEMINI_API_KEY is not configured in backend/.env"
+        )
 
     if not student_answer or not student_answer.strip():
         raise ValueError("Please provide the student's answer.")

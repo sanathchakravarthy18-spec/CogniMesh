@@ -9,23 +9,25 @@ export default function LearningStudio() {
   const [concepts, setConcepts] = useState([]);
   const [selected, setSelected] = useState(null);
   const [tutor, setTutor] = useState(null);
-  const [loadingTutor, setLoadingTutor] = useState(false);
 
   useEffect(() => {
     getConcepts().then((list) => {
       setConcepts(list);
-      if (list.length) setSelected(list[list.length - 1]);
+      if (list.length) {
+        const initial = list[list.length - 1];
+        setSelected(initial);
+        getTutorExplanation(initial).then(setTutor).catch(() => setTutor(null));
+      }
     });
   }, []);
 
-  useEffect(() => {
-    if (!selected) return;
-    setLoadingTutor(true);
-    getTutorExplanation(selected).then((res) => {
-      setTutor(res);
-      setLoadingTutor(false);
-    });
-  }, [selected]);
+  const handleConceptSelect = (id) => {
+    const next = concepts.find((concept) => concept.concept_id === id);
+    if (!next) return;
+    setSelected(next);
+    setTutor(null);
+    getTutorExplanation(next).then(setTutor).catch(() => setTutor(null));
+  };
 
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
@@ -55,7 +57,7 @@ export default function LearningStudio() {
           <ConceptGraph
             concepts={concepts}
             selectedId={selected?.concept_id}
-            onSelect={(id) => setSelected(concepts.find((c) => c.concept_id === id))}
+            onSelect={handleConceptSelect}
           />
         </div>
 
@@ -81,7 +83,7 @@ export default function LearningStudio() {
                 </p>
               </div>
 
-              {loadingTutor ? (
+              {!tutor ? (
                 <p className="text-sm text-slate-500">Generating concept-grounded explanation...</p>
               ) : (
                 tutor && (

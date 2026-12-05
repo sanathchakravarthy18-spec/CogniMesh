@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   Mic,
   Square,
@@ -13,6 +13,7 @@ import {
 import {
   getConcepts,
   getVoiceTutorResponse,
+  completeVoiceSession,
 } from '../services/api';
 import TeachBackStudio from '../components/TeachBackStudio';
 
@@ -57,6 +58,8 @@ export default function VoiceLearningAgent() {
   const [apiError, setApiError] = useState('');
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [savingSession, setSavingSession] = useState(false);
+  const [sessionMessage, setSessionMessage] = useState('');
 
   const recognitionRef = useRef(null);
 
@@ -140,7 +143,6 @@ export default function VoiceLearningAgent() {
       setMicError(
         'Could not start speech recognition. Please use typed input.'
       );
-      setInputMode('text');
       setStatus('transcript_review');
     }
   };
@@ -197,6 +199,36 @@ export default function VoiceLearningAgent() {
       setStatus('transcript_review');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCompleteSession = async () => {
+    if (!tutorReply) return;
+    setSavingSession(true);
+    setSessionMessage('');
+    try {
+      await completeVoiceSession({
+        session_id: globalThis.crypto.randomUUID(),
+        concept_id: selectedConceptId || 'GENERAL',
+        concept_title: selectedConcept?.title || 'General learning',
+        language: LANGUAGE_NAMES[language] || 'English',
+        input_mode: 'typed_or_transcript',
+        confirmed_transcript: transcript,
+        tutor_response: { response: tutorReply },
+        teach_back: '',
+        evaluation: {
+          score: 0,
+          summary: 'Voice tutor session completed.',
+        },
+        learning_summary: 'Student reviewed an AI tutor explanation.',
+      });
+      setSessionMessage('Voice learning session saved successfully.');
+    } catch (error) {
+      setSessionMessage(
+        error.message || 'The voice learning session could not be saved.'
+      );
+    } finally {
+      setSavingSession(false);
     }
   };
 
@@ -462,6 +494,28 @@ export default function VoiceLearningAgent() {
           <p className="text-xs text-slate-500">
             Selected speech language: {LANGUAGE_NAMES[language]}
           </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleCompleteSession}
+              disabled={savingSession}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {savingSession ? 'Saving session...' : 'Complete & Save Session'}
+            </button>
+            {sessionMessage && (
+              <p
+                className={`text-xs font-medium ${
+                  sessionMessage.includes('successfully')
+                    ? 'text-emerald-700'
+                    : 'text-rose-700'
+                }`}
+              >
+                {sessionMessage}
+              </p>
+            )}
+          </div>
         </div>
       )}
 

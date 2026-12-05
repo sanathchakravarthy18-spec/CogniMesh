@@ -1,6 +1,6 @@
 import re
 
-import fitz
+import pymupdf
 
 
 def _clean_extracted_text(text):
@@ -45,7 +45,7 @@ def _clean_extracted_text(text):
 
 def extract_pdf_text(pdf_path):
     """Extract readable, cleaned text in page and block reading order."""
-    document = fitz.open(pdf_path)
+    document = pymupdf.open(pdf_path)
     extracted_text = []
 
     try:
@@ -77,4 +77,3 @@ def extract_pdf_text(pdf_path):
         )
 
     return full_text
-

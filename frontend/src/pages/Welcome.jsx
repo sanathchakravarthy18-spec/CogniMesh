@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom';
 import {
   GitBranch,
   Mic,
-  History,
   Award,
   BarChart3,
   Sparkles,
