@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react';
 import {
   Mic,
@@ -11,6 +10,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+
 import {
   getConcepts,
   getVoiceTutorResponse,
@@ -25,24 +25,14 @@ const LANGUAGE_NAMES = {
 
 function cleanTextForSpeech(text) {
   return text
-    // Remove code blocks and inline code formatting
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
-
-    // Remove URLs
     .replace(/https?:\/\/\S+/gi, ' ')
-
-    // Remove Markdown headings, bullets and formatting
     .replace(/#{1,6}\s*/g, '')
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/^\s*\d+[.)]\s+/gm, '')
     .replace(/[*_~]/g, '')
-
-    // Remove common symbols and decorative characters,
-    // while preserving letters from English, Kannada and Hindi.
     .replace(/[^\p{L}\p{N}\s.,!?;:'"()-]/gu, ' ')
-
-    // Normalize whitespace
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -51,30 +41,38 @@ export default function VoiceLearningAgent() {
   const [concepts, setConcepts] = useState([]);
   const [conceptId, setConceptId] = useState('DSA-M2-C04');
   const [language, setLanguage] = useState('en-IN');
+
   const [status, setStatus] = useState('idle');
-  const [inputMode, setInputMode] = useState('voice');
   const [transcript, setTranscript] = useState('');
   const [tutorReply, setTutorReply] = useState('');
   const [teachBack, setTeachBack] = useState('');
   const [teachBackInputMode, setTeachBackInputMode] = useState('text');
   const [teachBackListening, setTeachBackListening] = useState(false);
+
   const [micError, setMicError] = useState('');
   const [apiError, setApiError] = useState('');
   const [teachBackError, setTeachBackError] = useState('');
   const [teachBackVoiceError, setTeachBackVoiceError] = useState('');
+
   const [loading, setLoading] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
+
   const [teachBackResult, setTeachBackResult] = useState(null);
 
   const recognitionRef = useRef(null);
   const teachBackRecognitionRef = useRef(null);
   const teachBackEvaluation = teachBackResult?.evaluation;
 
+  // Load concepts from backend
   useEffect(() => {
     getConcepts()
-      .then((data) => setConcepts(Array.isArray(data) ? data : []))
-      .catch(() => setConcepts([]));
+      .then((data) => {
+        setConcepts(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        setConcepts([]);
+      });
 
     return () => {
       if (recognitionRef.current) {
@@ -89,10 +87,9 @@ export default function VoiceLearningAgent() {
     };
   }, []);
 
-  // Stop speech whenever the selected language changes.
+  // Stop speech when language changes
   useEffect(() => {
     window.speechSynthesis?.cancel();
-    setSpeaking(false);
   }, [language]);
 
   const releaseMic = () => {
@@ -179,27 +176,27 @@ export default function VoiceLearningAgent() {
     releaseTeachBackMic();
   };
 
+  // Start voice recognition
   const handleStartVoice = () => {
     releaseTeachBackMic();
-    setTeachBackError('');
-    setTeachBackVoiceError('');
-    setTeachBackInputMode('text');
-    setTeachBackResult(null);
     setMicError('');
     setApiError('');
+    setTeachBackError('');
+    setTeachBackVoiceError('');
     setTutorReply('');
     setTeachBack('');
+    setTeachBackInputMode('text');
+    setTeachBackResult(null);
     setTranscript('');
-    setInputMode('voice');
-
     const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
       setMicError(
-        'Speech recognition is not supported in this browser. Use Google Chrome or type your question.'
+        'Speech recognition is not supported. Use Google Chrome or type your question.'
       );
-      setInputMode('text');
+
       setStatus('transcript_review');
       return;
     }
@@ -207,7 +204,6 @@ export default function VoiceLearningAgent() {
     try {
       const recognition = new SpeechRecognition();
 
-      // Microphone recognizes the selected language.
       recognition.lang = language;
       recognition.continuous = false;
       recognition.interimResults = true;
@@ -224,23 +220,27 @@ export default function VoiceLearningAgent() {
         setMicError(
           `Microphone error: ${event.error}. You can type your question instead.`
         );
+
         setStatus('transcript_review');
       };
 
       recognition.onend = () => {
         setStatus((current) =>
-          current === 'listening' ? 'transcript_review' : current
+          current === 'listening'
+            ? 'transcript_review'
+            : current
         );
       };
 
       recognitionRef.current = recognition;
+
       setStatus('listening');
       recognition.start();
     } catch {
       setMicError(
         'Could not start speech recognition. Please use typed input.'
       );
-      setInputMode('text');
+
       setStatus('transcript_review');
     }
   };
@@ -252,11 +252,11 @@ export default function VoiceLearningAgent() {
 
   const handleSwitchToTyped = () => {
     releaseMic();
-    setInputMode('text');
     setStatus('transcript_review');
     setMicError('');
   };
 
+  // Cancel current session
   const handleCancel = () => {
     releaseMic();
     releaseTeachBackMic();
@@ -268,17 +268,19 @@ export default function VoiceLearningAgent() {
     setTutorReply('');
     setTeachBack('');
     setTeachBackInputMode('text');
+    setApiError('');
+    setMicError('');
     setTeachBackError('');
     setTeachBackVoiceError('');
     setTeachBackResult(null);
-    setApiError('');
-    setMicError('');
   };
 
+  // Send question to AI Tutor backend
   const handleConfirmTranscript = async () => {
     if (!transcript.trim()) return;
 
     releaseMic();
+
     setLoading(true);
     setApiError('');
     setTutorReply('');
@@ -290,24 +292,31 @@ export default function VoiceLearningAgent() {
       const result = await getVoiceTutorResponse({
         transcript: transcript.trim(),
         language,
+        conceptId,
+        conceptTitle: concepts.find(
+          (concept) => concept.concept_id === conceptId
+        )?.title,
       });
 
       setTutorReply(
-        result.response || 'The tutor returned an empty response.'
+        result.response ||
+        'The tutor returned an empty response.'
       );
 
       setStatus('teach_back_pending');
     } catch (error) {
       setApiError(
-        error.message || 'Something went wrong. Please try again.'
+        error.message ||
+        'Something went wrong. Please try again.'
       );
+
       setStatus('transcript_review');
     } finally {
       setLoading(false);
     }
   };
 
-  // Read AI response using the selected language.
+  // Read AI response aloud
   const handleSpeak = () => {
     if (!tutorReply || !window.speechSynthesis) return;
 
@@ -332,7 +341,6 @@ export default function VoiceLearningAgent() {
     utterance.rate = 0.9;
     utterance.pitch = 1;
 
-    // Find a voice matching the selected language.
     const voices = window.speechSynthesis.getVoices();
 
     const matchingVoice = voices.find(
@@ -398,6 +406,7 @@ export default function VoiceLearningAgent() {
 
       {/* Header */}
       <div className="rounded-2xl bg-gradient-to-r from-[#0F172A] via-[#312E81] to-[#4F46E5] text-white p-6 shadow-md flex flex-wrap items-center justify-between gap-4">
+
         <div>
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-200">
             <ShieldCheck className="w-3.5 h-3.5" />
@@ -523,8 +532,11 @@ export default function VoiceLearningAgent() {
 
       </div>
 
-      {/* Question input */}
-      {(status === 'transcript_review' || status === 'listening' || tutorReply) && (
+      {/* Question Input */}
+      {(status === 'transcript_review' ||
+        status === 'listening' ||
+        tutorReply) && (
+
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-3 shadow-sm">
 
           <label className="block text-sm font-bold text-slate-900">
@@ -542,7 +554,11 @@ export default function VoiceLearningAgent() {
           {!tutorReply && (
             <button
               onClick={handleConfirmTranscript}
-              disabled={!transcript.trim() || loading || status === 'listening'}
+              disabled={
+                !transcript.trim() ||
+                loading ||
+                status === 'listening'
+              }
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold disabled:opacity-50"
             >
               <Send className="w-4 h-4" />
@@ -559,7 +575,7 @@ export default function VoiceLearningAgent() {
         </div>
       )}
 
-      {/* AI response */}
+      {/* AI Tutor Response */}
       {tutorReply && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-sm">
 
@@ -689,7 +705,6 @@ export default function VoiceLearningAgent() {
 
         </div>
       )}
-
 
       {teachBackEvaluation && (
         <section className="bg-white rounded-2xl border border-indigo-200 p-6 space-y-5 shadow-sm">
@@ -850,6 +865,7 @@ export default function VoiceLearningAgent() {
           </button>
         </section>
       )}
+
     </div>
   );
 }

@@ -4,9 +4,18 @@ from google import genai
 
 load_dotenv()
 
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+api_key = os.getenv("GEMINI_API_KEY")
+model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+
+if not api_key:
+    raise ValueError("Gemini API key is missing")
+
+client = genai.Client(api_key=api_key)
+
 response = client.models.generate_content(
-    model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-    contents="Say hello to a new student in one short, friendly sentence.",
+    model=model,
+    contents="Explain artificial intelligence to a beginner in three simple sentences."
 )
+
+print("Gemini response:")
 print(response.text)

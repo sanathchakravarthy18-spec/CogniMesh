@@ -4,6 +4,11 @@ from app.tutor import views
 
 urlpatterns = [
     path(
+        "explain/",
+        views.explain_concept,
+        name="explain_concept"
+    ),
+    path(
         "assessment/generate/",
         views.generate_assessment,
         name="generate_assessment"

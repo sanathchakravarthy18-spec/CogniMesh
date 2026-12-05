@@ -6,8 +6,10 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
-const GEMINI_KEY = import.meta.env.VITE_GEMINI_API_KEY || '';
 const API_BASE = 'http://127.0.0.1:8000';
+const LEARNER_ID_STORAGE_KEY = 'cognimesh_learner_id';
+const ACTIVE_CONCEPTS_STORAGE_KEY = 'cognimesh_active_concepts';
+const REPLAY_STORAGE_KEY = 'cognimesh_replay';
 
 const SAMPLE_CONCEPTS = [
   {
@@ -73,8 +75,6 @@ const DEFAULT_REPLAY = [
   },
 ];
 
-const LEARNER_ID_STORAGE_KEY = 'cognimesh_learner_id';
-
 export function getOrCreateLearnerId() {
   let learnerId = localStorage.getItem(LEARNER_ID_STORAGE_KEY);
   if (!learnerId) {
@@ -86,34 +86,61 @@ export function getOrCreateLearnerId() {
   return learnerId;
 }
 
-async function callGemini(prompt) {
-  if (!GEMINI_KEY) return null;
+async function getJson(path, options = {}) {
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_KEY)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-        }),
-      }
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data?.candidates?.[0]?.content?.parts?.[0]?.text || null;
-  } catch {
+    const response = await fetch(`${API_BASE}${path}`, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+      ...options,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || data.detail || `HTTP ${response.status}`);
+    }
+    return data;
+  } catch (error) {
+    console.error(`API request failed: ${path}`, error);
     return null;
   }
+}
+
+async function postJsonRequest(path, payload, serviceName) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error(
+      `Could not connect to the ${serviceName}. Check that Django is running.`
+    );
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(
+      data.error ||
+      data.detail ||
+      `${serviceName} request failed (HTTP ${response.status}).`
+    );
+  }
+  return data;
+}
+
+function postAssessmentRequest(path, payload) {
+  return postJsonRequest(path, payload, 'assessment service');
 }
 
 async function extractTextFromPdf(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
   const pages = [];
-
-  for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
-    const page = await pdf.getPage(pageNum);
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+    const page = await pdf.getPage(pageNumber);
     const content = await page.getTextContent();
     const pageText = content.items
       .map((item) => ('str' in item ? item.str : ''))
@@ -122,34 +149,27 @@ async function extractTextFromPdf(file) {
       .trim();
     if (pageText) pages.push(pageText);
   }
-
   return pages.join('\n');
 }
 
 async function extractTextFromPptx(file) {
   const zip = await JSZip.loadAsync(await file.arrayBuffer());
-  const xmlTargets = Object.keys(zip.files)
-    .filter(
-      (name) =>
-        /^ppt\/slides\/slide\d+\.xml$/i.test(name) ||
-        /^ppt\/notesSlides\/notesSlide\d+\.xml$/i.test(name)
-    )
+  const slideNames = Object.keys(zip.files)
+    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   const parser = new DOMParser();
   const chunks = [];
-
-  for (const target of xmlTargets) {
-    const xmlStr = await zip.files[target].async('string');
-    const doc = parser.parseFromString(xmlStr, 'application/xml');
-    const text = Array.from(doc.getElementsByTagNameNS('*', 't'))
-      .map((n) => n.textContent?.trim())
+  for (const slideName of slideNames) {
+    const xmlText = await zip.files[slideName].async('string');
+    const documentXml = parser.parseFromString(xmlText, 'application/xml');
+    const slideText = Array.from(documentXml.getElementsByTagNameNS('*', 't'))
+      .map((node) => node.textContent?.trim())
       .filter(Boolean)
       .join(' ')
       .trim();
-    if (text) chunks.push(text);
+    if (slideText) chunks.push(slideText);
   }
-
   return chunks.join('\n');
 }
 
@@ -160,74 +180,52 @@ function buildConceptsFromText(rawText, filename) {
       .slice(0, 4)
       .toUpperCase() || 'DECK';
 
-  const sentencesOrChunks = rawText
+  const sentences = rawText
     .split(/[\r\n]+|[.!?]+(?=\s|$)/)
-    .map((l) => l.replace(/^[\s•\-*#\d.)]+/, '').trim())
-    .filter((l) => l.length >= 8 && l.length <= 120);
+    .map((line) => line.replace(/^[\s•\-*#\d.)]+/, '').trim())
+    .filter((line) => line.length >= 8 && line.length <= 120);
 
-  const uniqueTopics = [];
-  for (const line of sentencesOrChunks) {
-    if (!uniqueTopics.some((t) => t.toLowerCase() === line.toLowerCase())) {
-      uniqueTopics.push(line);
+  const topics = [];
+  for (const sentence of sentences) {
+    if (!topics.some((topic) => topic.toLowerCase() === sentence.toLowerCase())) {
+      topics.push(sentence);
     }
-    if (uniqueTopics.length >= 6) break;
+    if (topics.length >= 6) break;
   }
+  if (!topics.length) return null;
 
-  if (!uniqueTopics.length) return null;
-
-  return uniqueTopics.map((topic, idx) => ({
-    concept_id: `${prefix}-M1-C0${idx + 1}`,
+  return topics.map((topic, index) => ({
+    concept_id: `${prefix}-M1-C0${index + 1}`,
     title: topic,
     module: `Extracted from ${filename}`,
     description: topic,
-    prerequisite_ids: idx > 0 ? [`${prefix}-M1-C0${idx}`] : [],
-    co_tags: [`CO${Math.min(4, Math.floor(idx / 2) + 1)}`],
-    po_tags: idx % 2 === 0 ? ['PO1', 'PO2'] : ['PO2', 'PO3'],
-    status: idx === 0 ? 'mastered' : idx === uniqueTopics.length - 1 ? 'in_progress' : 'gap_detected',
+    prerequisite_ids: index > 0 ? [`${prefix}-M1-C0${index}`] : [],
+    co_tags: [`CO${Math.min(4, Math.floor(index / 2) + 1)}`],
+    po_tags: index % 2 === 0 ? ['PO1', 'PO2'] : ['PO2', 'PO3'],
+    status:
+      index === 0
+        ? 'mastered'
+        : index === topics.length - 1
+          ? 'in_progress'
+          : 'gap_detected',
   }));
-}
-
-async function generateConceptsWithGemini(extractedText, filename) {
-  if (!extractedText.trim()) return null;
-  const prefix =
-    filename
-      .replace(/[^a-zA-Z0-9]/g, '')
-      .slice(0, 4)
-      .toUpperCase() || 'DECK';
-
-  const prompt = `Extract 4 to 6 key learning concepts strictly from the text below in "${filename}".
-Return ONLY a valid JSON array (no markdown fences) where each item has:
-- "concept_id": string like "${prefix}-M1-C01"
-- "title": concise concept title from the text
-- "module": short module or slide section name
-- "description": 1-sentence summary grounded in the text
-- "prerequisite_ids": array of earlier concept_id strings
-- "co_tags": array like ["CO1"]
-- "po_tags": array like ["PO2"]
-- "status": "mastered" | "in_progress" | "gap_detected"
-
-Text:
-${extractedText.slice(0, 10000)}`;
-
-  const raw = await callGemini(prompt);
-  if (!raw) return null;
-  try {
-    const cleaned = raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    const parsed = JSON.parse(cleaned);
-    return Array.isArray(parsed) && parsed.length ? parsed : null;
-  } catch {
-    return null;
-  }
 }
 
 export function saveActiveConcepts(concepts) {
   if (Array.isArray(concepts) && concepts.length) {
-    localStorage.setItem('cognimesh_active_concepts', JSON.stringify(concepts));
+    localStorage.setItem(ACTIVE_CONCEPTS_STORAGE_KEY, JSON.stringify(concepts));
   }
 }
 
 export async function getConcepts() {
-  const stored = JSON.parse(localStorage.getItem('cognimesh_active_concepts') || 'null');
+  const stored = JSON.parse(
+    localStorage.getItem(ACTIVE_CONCEPTS_STORAGE_KEY) || 'null'
+  );
+  const backendData = await getJson('/api/syllabus/concepts/');
+  if (Array.isArray(backendData) && backendData.length) return backendData;
+  if (backendData?.concepts && Array.isArray(backendData.concepts)) {
+    return backendData.concepts;
+  }
   return Array.isArray(stored) && stored.length ? stored : SAMPLE_CONCEPTS;
 }
 
@@ -242,31 +240,51 @@ export async function uploadSyllabus(file, { forceSample = false } = {}) {
     };
   }
 
-  const lower = file.name.toLowerCase();
-  let extractedText = '';
+  if (file.name.toLowerCase().endsWith('.pdf')) {
+    try {
+      const formData = new FormData();
+      formData.append('pdf_file', file);
+      const response = await fetch(`${API_BASE}/api/syllabus/upload/`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        const concepts = await getConcepts();
+        saveActiveConcepts(concepts);
+        return {
+          status: data.status || 'compiled',
+          source: 'backend_pdf',
+          filename: file.name,
+          concepts,
+        };
+      }
+    } catch (error) {
+      console.warn('Backend syllabus upload failed:', error);
+    }
+  }
 
+  const lowerName = file.name.toLowerCase();
+  let extractedText = '';
   try {
-    if (lower.endsWith('.pdf')) {
+    if (lowerName.endsWith('.pdf')) {
       extractedText = await extractTextFromPdf(file);
-    } else if (lower.endsWith('.pptx')) {
+    } else if (lowerName.endsWith('.pptx')) {
       extractedText = await extractTextFromPptx(file);
     } else if (
-      lower.endsWith('.txt') ||
-      lower.endsWith('.md') ||
-      lower.endsWith('.csv') ||
+      lowerName.endsWith('.txt') ||
+      lowerName.endsWith('.md') ||
+      lowerName.endsWith('.csv') ||
       file.type.startsWith('text/')
     ) {
       extractedText = await file.text();
     }
-  } catch (err) {
-    console.warn('File text extraction failed:', err);
-    extractedText = '';
+  } catch (error) {
+    console.warn('File text extraction failed:', error);
   }
 
   if (extractedText.trim()) {
-    const concepts =
-      (await generateConceptsWithGemini(extractedText, file.name)) ||
-      buildConceptsFromText(extractedText, file.name);
+    const concepts = buildConceptsFromText(extractedText, file.name);
     if (concepts?.length) {
       saveActiveConcepts(concepts);
       return {
@@ -278,9 +296,9 @@ export async function uploadSyllabus(file, { forceSample = false } = {}) {
     }
   }
 
-  const fallbackConcepts = SAMPLE_CONCEPTS.map((c, idx) => ({
-    ...c,
-    concept_id: `FILE-C0${idx + 1}`,
+  const fallbackConcepts = SAMPLE_CONCEPTS.map((concept, index) => ({
+    ...concept,
+    concept_id: `FILE-C0${index + 1}`,
     module: `Unparsed (${file.name})`,
   }));
   saveActiveConcepts(fallbackConcepts);
@@ -293,61 +311,27 @@ export async function uploadSyllabus(file, { forceSample = false } = {}) {
 }
 
 export async function getTutorExplanation(concept) {
-  const aiText = await callGemini(
-    `Explain "${concept.title}" (${concept.module}: ${concept.description}) clearly for a student. Give a concise explanation, a real-world example, and one Socratic check question.`
-  );
-  if (aiText) {
-    return {
+  const data = await getJson('/api/tutor/explain/', {
+    method: 'POST',
+    body: JSON.stringify({
       concept_id: concept.concept_id,
-      explanation: aiText,
-      example: `Trace ${concept.title} on a small concrete example.`,
-      takeaway: `Check prerequisites (${concept.prerequisite_ids?.join(', ') || 'none'}) before applying.`,
-      socratic_question: `What edge case in "${concept.title}" breaks first if skipped?`,
-    };
-  }
+      concept_title: concept.title,
+      concept_description: concept.description,
+      learner_level: 'beginner',
+      language: 'English',
+    }),
+  });
+  if (data) return data;
+
   return {
     concept_id: concept.concept_id,
-    explanation: `${concept.title} (${concept.module}). ${concept.description}`,
-    example: `Walk through ${concept.title} step by step on a small concrete input.`,
-    takeaway: `Verify prerequisite (${concept.prerequisite_ids?.[0] || 'core concepts'}) before applying ${concept.title}.`,
+    explanation: `${concept.title} ensures predictable performance by maintaining structural invariants. ${concept.description}`,
+    example: `Trace ${concept.title} on a small concrete example.`,
+    takeaway: `Verify prerequisite (${concept.prerequisite_ids?.[0] || 'core fundamentals'}) before applying ${concept.title}.`,
     socratic_question: `What edge case in "${concept.title}" fails first if overlooked?`,
   };
 }
 
-async function postJsonRequest(path, payload, serviceName) {
-  let response;
-
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    throw new Error(
-      `Could not connect to the ${serviceName}. Check that Django is running.`
-    );
-  }
-
-  const parsedData = await response.json().catch(() => ({}));
-  const data = parsedData && typeof parsedData === 'object' ? parsedData : {};
-
-  if (!response.ok) {
-    throw new Error(
-      data.error ||
-        data.detail ||
-        `${serviceName} request failed (HTTP ${response.status}).`
-    );
-  }
-
-  return data;
-}
-
-function postAssessmentRequest(path, payload) {
-  return postJsonRequest(path, payload, 'assessment service');
-}
-
-// ASSESSMENT: Generate questions using this learner's stored performance.
 export async function generateAdaptiveAssessment({
   studentId,
   conceptId,
@@ -372,19 +356,15 @@ export async function generateAdaptiveAssessment({
       num_questions: numQuestions,
     }
   );
-
   if (!Array.isArray(data.questions) || data.questions.length === 0) {
     throw new Error('The assessment service returned no questions.');
   }
-
   if (!data.progress?.selected_concept) {
     throw new Error('The assessment service returned no learner progress.');
   }
-
   return data;
 }
 
-// ASSESSMENT: Evaluate an answer and save its adaptive history.
 export async function evaluateAssessmentAnswer({
   studentId,
   conceptId,
@@ -402,26 +382,21 @@ export async function evaluateAssessmentAnswer({
       learner_level: learnerLevel,
     }
   );
-
   if (
     !data.misconception_analysis ||
     typeof data.misconception_analysis !== 'object' ||
     Array.isArray(data.misconception_analysis)
   ) {
-    throw new Error(
-      'The assessment service returned no misconception analysis.'
-    );
+    throw new Error('The assessment service returned no misconception analysis.');
   }
-
   return data;
 }
 
-// VOICE LEARNING AGENT: Ask the AI Tutor (runs in the Django backend).
 export async function getVoiceTutorResponse({
-  conceptId,
-  conceptTitle,
   transcript,
   language,
+  conceptId,
+  conceptTitle,
   learnerLevel = 'beginner',
 }) {
   const languageNames = {
@@ -429,27 +404,43 @@ export async function getVoiceTutorResponse({
     'kn-IN': 'Kannada',
     'hi-IN': 'Hindi',
   };
-
   const data = await postJsonRequest(
     '/api/tutor/voice/ask/',
     {
       transcript,
       concept_id: conceptId,
-      concept: conceptTitle,
+      concept_title: conceptTitle,
       learner_level: learnerLevel,
       language: languageNames[language] || language || 'English',
     },
     'AI Voice Tutor'
   );
-
   if (data.success === false) {
     throw new Error(data.error || 'Voice request failed.');
   }
-
   return data;
 }
 
-// TEACH-BACK: Evaluate and persist a text or voice-transcribed explanation.
+export async function getSocraticFollowUp({
+  concept,
+  studentAnswer,
+  originalQuestion = '',
+}) {
+  const data = await postJsonRequest(
+    '/api/tutor/socratic/follow-up/',
+    {
+      concept,
+      student_answer: studentAnswer,
+      original_question: originalQuestion,
+    },
+    'Socratic Co-Pilot'
+  );
+  if (data.success === false) {
+    throw new Error(data.error || 'Socratic evaluation failed.');
+  }
+  return data;
+}
+
 export async function evaluateTeachBack({
   studentId = getOrCreateLearnerId(),
   conceptId,
@@ -475,7 +466,6 @@ export async function evaluateTeachBack({
     },
     'Socratic Co-Pilot'
   );
-
   if (
     !data.evaluation ||
     typeof data.evaluation !== 'object' ||
@@ -483,25 +473,99 @@ export async function evaluateTeachBack({
   ) {
     throw new Error('The Teach-Back service returned no structured evaluation.');
   }
-
   return data;
 }
 
 export async function completeVoiceSession(payload) {
-  const existing = JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
-  const newEvent = {
-    event_id: `EV-${Date.now().toString().slice(-4)}`,
-    concept_id: payload.concept_id,
-    concept_title: payload.concept_title,
-    event_type: 'voice_session',
-    summary: `Voice Learning Agent (${payload.input_mode}, ${payload.language_code}): ${payload.learning_summary}`,
-    details: `Q: "${payload.transcript_text}" | Teach-back: "${payload.teach_back_text}"`,
-    created_at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · Today',
+  const existing =
+    JSON.parse(localStorage.getItem(REPLAY_STORAGE_KEY) || 'null') ||
+    DEFAULT_REPLAY;
+
+  const sessionPayload = {
+    session_id:
+      payload.session_id ||
+      payload.sessionId ||
+      `voice-${Date.now()}`,
+    student_id:
+      payload.student_id ||
+      payload.studentId ||
+      getOrCreateLearnerId(),
+    concept_id:
+      payload.concept_id ||
+      payload.conceptId ||
+      'GENERAL',
+    language: payload.language || payload.language_code || 'English',
+    input_mode: payload.input_mode || payload.inputMode || 'text',
+    confirmed_transcript: payload.confirmed_transcript || payload.transcript_text || '',
+    tutor_response: payload.tutor_response || {},
+    teach_back: payload.teach_back || payload.teach_back_text || '',
+    evaluation: payload.evaluation || {
+      score: payload.score ?? 0,
+      summary: payload.learning_summary || '',
+    },
+    learning_summary: payload.learning_summary || '',
   };
-  localStorage.setItem('cognimesh_replay', JSON.stringify([newEvent, ...existing]));
-  return { saved: true, event: newEvent };
+
+  try {
+    const remote = await postJsonRequest(
+      '/api/voice/complete/',
+      sessionPayload,
+      'Voice Learning service'
+    );
+    return remote;
+  } catch (error) {
+    const localEvent = {
+      event_id: `EV-${Date.now().toString().slice(-4)}`,
+      concept_id: sessionPayload.concept_id,
+      concept_title: payload.concept_title || payload.conceptId || 'Learning Session',
+      event_type: 'voice_session',
+      summary: `Voice Learning Agent (${sessionPayload.input_mode}, ${sessionPayload.language}): ${sessionPayload.learning_summary}`,
+      details: `Q: "${sessionPayload.confirmed_transcript}" | Teach-back: "${sessionPayload.teach_back}"`,
+      created_at:
+        new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        }) + ' · Today',
+    };
+    localStorage.setItem(
+      REPLAY_STORAGE_KEY,
+      JSON.stringify([localEvent, ...existing])
+    );
+    return { saved: false, fallback: true, error: error.message, event: localEvent };
+  }
 }
 
 export async function getReplayEvents() {
-  return JSON.parse(localStorage.getItem('cognimesh_replay') || 'null') || DEFAULT_REPLAY;
+  const studentId = getOrCreateLearnerId();
+  const remote = await getJson(
+    `/api/learning/replay/?student_id=${encodeURIComponent(studentId)}`
+  );
+  if (remote?.timeline && Array.isArray(remote.timeline)) {
+    return remote.timeline.map((event) => ({
+      event_id: event.event_id,
+      concept_id: event.concept_id,
+      concept_title: event.event_data?.concept_title || event.concept_id,
+      event_type:
+        event.event_type === 'assessment_attempt'
+          ? 'assessment'
+          : event.event_type?.includes('voice')
+            ? 'voice_session'
+            : event.event_type,
+      summary:
+        event.event_data?.summary ||
+        event.event_data?.student_explanation ||
+        event.event_type,
+      details:
+        event.event_data?.details ||
+        JSON.stringify(event.event_data || {}),
+      created_at: event.timestamp
+        ? new Date(event.timestamp).toLocaleString()
+        : 'Saved event',
+    }));
+  }
+
+  return (
+    JSON.parse(localStorage.getItem(REPLAY_STORAGE_KEY) || 'null') ||
+    DEFAULT_REPLAY
+  );
 }

@@ -14,9 +14,9 @@ API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 if not API_KEY:
-    raise ValueError("GEMINI_API_KEY is missing from backend/.env")
-
-client = genai.Client(api_key=API_KEY)
+    client = None
+else:
+    client = genai.Client(api_key=API_KEY)
 
 
 # FEATURE 1: AI TUTOR
@@ -24,6 +24,10 @@ def explain_concept(concept, learner_level="beginner", language="English"):
 
     if not concept or not concept.strip():
         raise ValueError("Please provide a concept to explain.")
+    if client is None:
+        raise RuntimeError(
+            "GEMINI_API_KEY is not configured in backend/.env"
+        )
 
     prompt = f"""
     You are CogniMesh AI Tutor.
@@ -59,6 +63,10 @@ def generate_follow_up(concept, student_answer, original_question=""):
 
     if not concept or not concept.strip():
         raise ValueError("Please provide a concept.")
+    if client is None:
+        raise RuntimeError(
+            "GEMINI_API_KEY is not configured in backend/.env"
+        )
 
     if not student_answer or not student_answer.strip():
         raise ValueError("Please provide the student's answer.")

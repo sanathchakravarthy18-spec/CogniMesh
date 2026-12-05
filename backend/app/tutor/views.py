@@ -21,6 +21,57 @@ from intelligence.adaptive_learning import (
 
 
 @api_view(["POST"])
+def explain_concept(request):
+    """Return a concise, beginner-friendly explanation for a concept."""
+    concept_id = request.data.get("concept_id")
+    concept_title = request.data.get("concept_title")
+    concept_description = request.data.get("concept_description", "")
+
+    concept = concept_title or concept_id
+    if not isinstance(concept, str) or not concept.strip():
+        return Response(
+            {"error": "A concept ID or title is required."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        from app.tutor.tutor_agent import explain_concept as generate_explanation
+
+        explanation = generate_explanation(
+            concept=concept.strip(),
+            learner_level=request.data.get("learner_level", "beginner"),
+            language=request.data.get("language", "English"),
+        )
+        return Response(
+            {
+                "concept_id": concept_id or concept.strip(),
+                "explanation": explanation,
+                "example": (
+                    concept_description
+                    if isinstance(concept_description, str)
+                    and concept_description.strip()
+                    else f"Work through {concept.strip()} with a small example."
+                ),
+                "takeaway": f"Remember the main rule behind {concept.strip()}.",
+                "socratic_question": (
+                    f"What happens in {concept.strip()} if a key assumption changes?"
+                ),
+            },
+            status=status.HTTP_200_OK,
+        )
+    except ValueError as error:
+        return Response(
+            {"error": str(error)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    except RuntimeError as error:
+        return Response(
+            {"success": False, "error": str(error)},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+@api_view(["POST"])
 def generate_assessment(request):
     """
     Generate assessment questions using the AI Assessment Engine.
@@ -247,12 +298,16 @@ def voice_learning(request):
     transcript = request.data.get("transcript", "")
     learner_level = request.data.get("learner_level", "beginner")
     language = request.data.get("language", "English")
+    concept_id = request.data.get("concept_id")
+    concept_title = request.data.get("concept_title")
 
     try:
         result = process_voice_question(
             transcript=transcript,
             learner_level=learner_level,
-            language=language
+            language=language,
+            concept_id=concept_id,
+            concept_title=concept_title,
         )
 
         return Response(result, status=status.HTTP_200_OK)
@@ -263,9 +318,18 @@ def voice_learning(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    except Exception as error:
+    except RuntimeError as error:
         return Response(
             {"success": False, "error": str(error)},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE
+        )
+
+    except Exception:
+        return Response(
+            {
+                "success": False,
+                "error": "AI Voice Tutor is temporarily unavailable.",
+            },
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
