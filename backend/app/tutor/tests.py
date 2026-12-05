@@ -1,12 +1,14 @@
 import json
+import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.test import TestCase
 
+from app.tutor.models import AssessmentAttempt
 from app.tutor.assessment_engine import evaluate_teach_back
 from app.tutor.misconception_detector import detect_misconception
-from intelligence.models import LearningEvent
+from app.intelligence.models import LearningEvent, LearningSession, StudentMastery
 
 
 def _analysis_response(
@@ -126,16 +128,32 @@ class MisconceptionDetectorTests(TestCase):
 
 
 class AssessmentEvaluationEndpointTests(TestCase):
+    def create_attempt(self, question):
+        student_id = "assessment-evaluation-student"
+        question = {**question, "question_number": 1}
+        attempt = AssessmentAttempt.objects.create(
+            attempt_id=uuid.uuid4(),
+            student_id=student_id,
+            concept_id="AVL-ROTATIONS",
+            concept_title="AVL rotations",
+            difficulty="easy",
+            questions=[question],
+        )
+        return {
+            "student_id": student_id,
+            "attempt_id": str(attempt.attempt_id),
+            "question_number": 1,
+        }
+
     def test_invalid_answer_is_rejected_without_calling_gemini(self):
+        payload = self.create_attempt({"question": "Question"})
+        payload["student_answer"] = "   "
         with patch(
             "app.tutor.assessment_engine.client.models.generate_content"
         ) as generate_content:
             response = self.client.post(
                 "/api/tutor/assessment/evaluate/",
-                data={
-                    "question": {"question": "Question"},
-                    "student_answer": "   ",
-                },
+                data=payload,
                 content_type="application/json",
             )
 
@@ -143,23 +161,22 @@ class AssessmentEvaluationEndpointTests(TestCase):
         generate_content.assert_not_called()
 
     def test_invalid_gemini_evaluation_returns_safe_service_error(self):
+        payload = self.create_attempt({
+            "question": "How do you fix this imbalance?",
+            "correct_answer": "Apply an LR double rotation.",
+            "explanation": "A zig-zag needs two rotations.",
+            "marks": 2,
+            "concept_tested": "AVL rotations",
+            "difficulty": "easy",
+        })
+        payload["student_answer"] = "A single rotation."
         with patch(
             "app.tutor.assessment_engine.client.models.generate_content",
             return_value=SimpleNamespace(text="provider response secret"),
         ):
             response = self.client.post(
                 "/api/tutor/assessment/evaluate/",
-                data={
-                    "question": {
-                        "question": "How do you fix this imbalance?",
-                        "correct_answer": "Apply an LR double rotation.",
-                        "explanation": "A zig-zag needs two rotations.",
-                        "marks": 2,
-                        "concept_tested": "AVL rotations",
-                        "difficulty": "easy",
-                    },
-                    "student_answer": "A single rotation.",
-                },
+                data=payload,
                 content_type="application/json",
             )
 
@@ -208,23 +225,22 @@ class AssessmentEvaluationEndpointTests(TestCase):
                         )
                     )
 
+                payload = self.create_attempt({
+                    "question": "How do you fix the imbalance?",
+                    "correct_answer": "Apply an LR double rotation.",
+                    "explanation": "A zig-zag needs two rotations.",
+                    "marks": 2,
+                    "concept_tested": "AVL rotations",
+                    "difficulty": "easy",
+                })
+                payload["student_answer"] = answer
                 with patch(
                     "app.tutor.assessment_engine.client.models.generate_content",
                     side_effect=model_responses,
                 ) as generate_content:
                     response = self.client.post(
                         "/api/tutor/assessment/evaluate/",
-                        data={
-                            "question": {
-                                "question": "How do you fix the imbalance?",
-                                "correct_answer": "Apply an LR double rotation.",
-                                "explanation": "A zig-zag needs two rotations.",
-                                "marks": 2,
-                                "concept_tested": "AVL rotations",
-                                "difficulty": "easy",
-                            },
-                            "student_answer": answer,
-                        },
+                        data=payload,
                         content_type="application/json",
                     )
 
@@ -267,6 +283,47 @@ def _teach_back_evaluation(
 
 
 class TeachBackEvaluationTests(TestCase):
+    @patch("app.tutor.tutor_agent.time.sleep")
+    def test_temporary_provider_error_retries_before_scoring(self, sleep):
+        response_text = json.dumps(_teach_back_evaluation())
+        with patch(
+            "app.tutor.assessment_engine.client.models.generate_content",
+            side_effect=[
+                RuntimeError("503 UNAVAILABLE"),
+                SimpleNamespace(text=response_text),
+            ],
+        ) as generate_content:
+            result = evaluate_teach_back(
+                concept="AVL Tree Rotations",
+                reference_explanation="Rotations restore AVL balance.",
+                student_explanation="Rotations restore the height balance.",
+            )
+
+        self.assertEqual(result["score"], 95)
+        self.assertEqual(generate_content.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+    def test_selected_learning_preference_prioritizes_matching_formats(self):
+        with patch(
+            "app.tutor.assessment_engine.client.models.generate_content",
+            return_value=SimpleNamespace(
+                text=json.dumps(_teach_back_evaluation())
+            ),
+        ):
+            result = evaluate_teach_back(
+                concept="AVL Tree Rotations",
+                reference_explanation="Rotations restore AVL balance.",
+                student_explanation="Rotations restore the height balance.",
+                learning_preference="visual",
+            )
+
+        self.assertEqual(
+            result["study_resources"]["recommended_formats"],
+            ["flowchart", "concept_graph"],
+        )
+        self.assertTrue(result["study_resources"]["flowchart"])
+        self.assertTrue(result["study_resources"]["concept_graph"]["nodes"])
+
     def test_evaluator_handles_excellent_partial_incorrect_and_short_answers(self):
         cases = [
             {
@@ -390,8 +447,24 @@ class TeachBackEvaluationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         result = response.json()
         self.assertEqual(result["evaluation"]["score"], 95)
+        self.assertEqual(result["evaluation"]["grade"], "A")
+        self.assertEqual(result["study_resources"]["recommended_formats"], [
+            "flowchart",
+            "concept_graph",
+            "flashcards",
+            "interactive_teaching",
+        ])
         self.assertEqual(result["attempt"]["input_mode"], "voice_transcript")
         self.assertTrue(result["attempt"]["timestamp"])
+
+        session = LearningSession.objects.get(session_id=result["attempt"]["session_id"])
+        self.assertEqual(session.evaluation["score"], 95)
+        mastery = StudentMastery.objects.get(
+            student_id="learner-teachback",
+            concept_id="AVL-ROTATIONS",
+        )
+        self.assertEqual(mastery.mastery_score, 95)
+        self.assertEqual(mastery.evidence_count, 1)
 
         event = LearningEvent.objects.get(
             student_id="learner-teachback",

@@ -6,24 +6,35 @@ import {
   GitBranch,
   ClipboardCheck,
   Mic,
+  GraduationCap,
+  BookOpenCheck,
   History,
   Award,
   Sparkles,
   LogOut,
 } from 'lucide-react';
 
-const links = [
-  { to: '/', label: 'Student Dashboard', icon: LayoutDashboard },
-  { to: '/faculty', label: 'Faculty Portal', icon: Users },
-  { to: '/syllabus', label: 'Syllabus Upload', icon: FileUp },
+const STUDENT_LINKS = [
+  { to: '/', label: 'My Learning', icon: LayoutDashboard },
   { to: '/studio', label: 'Learning Studio', icon: GitBranch },
-  { to: '/assessment', label: 'Assessment', icon: ClipboardCheck },
-  { to: '/voice', label: 'Voice Learning Agent', icon: Mic },
-  { to: '/replay', label: 'Cognitive Replay', icon: History },
+  { to: '/assessment', label: 'Assessments', icon: ClipboardCheck },
+  { to: '/voice', label: 'Teach-back & Voice Tutor', icon: Mic },
+  { to: '/viva', label: 'AI Viva', icon: GraduationCap },
+  { to: '/replay', label: 'My Learning History', icon: History },
   { to: '/passport', label: 'Skill Passport', icon: Award },
 ];
 
-export default function Sidebar() {
+const FACULTY_LINKS = [
+  { to: '/faculty', label: 'Faculty Overview', icon: LayoutDashboard },
+  { to: '/faculty/gradebook', label: 'Class Gradebook', icon: BookOpenCheck },
+  { to: '/syllabus', label: 'Syllabus Compiler', icon: FileUp },
+  { to: '/studio', label: 'Concept Graph', icon: GitBranch },
+];
+
+export default function Sidebar({ role }) {
+  const isFaculty = role === 'faculty';
+  const links = isFaculty ? FACULTY_LINKS : STUDENT_LINKS;
+
   return (
     <aside className="w-64 shrink-0 bg-[#0F172A] text-slate-300 flex flex-col justify-between p-4 min-h-[calc(100vh-3.5rem)]">
       <div className="space-y-6">
@@ -34,7 +45,9 @@ export default function Sidebar() {
           </div>
           <div>
             <p className="text-sm font-bold text-white leading-none">CogniMesh</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">Adaptive Learning OS</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {isFaculty ? 'Faculty Workspace' : 'Student Workspace'}
+            </p>
           </div>
         </div>
 
@@ -64,25 +77,29 @@ export default function Sidebar() {
       <div className="space-y-3 pt-6">
         <div className="rounded-2xl bg-gradient-to-br from-indigo-600/20 to-violet-600/20 border border-indigo-500/30 p-4">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
-            <Sparkles className="w-3.5 h-3.5" />
-            Voice Co-Pilot Ready
+            {isFaculty ? <Users className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
+            {isFaculty ? 'Teaching tools' : 'Voice Co-Pilot Ready'}
           </div>
           <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-            Practice concept teach-back with zero background recording.
+            {isFaculty
+              ? 'Compile a syllabus and inspect its generated concept graph.'
+              : 'Practice concept teach-back with zero background recording.'}
           </p>
           <Link
-            to="/voice"
+            to={isFaculty ? '/syllabus' : '/voice'}
             className="mt-3 w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
           >
-            <Mic className="w-3.5 h-3.5" /> Launch Session
+            {isFaculty ? <FileUp className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+            {isFaculty ? 'Open Syllabus Compiler' : 'Launch Teach-back'}
           </Link>
         </div>
 
         <Link
           to="/login"
+          onClick={() => localStorage.removeItem('cognimesh_user_role')}
           className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-slate-400 hover:text-white hover:bg-white/5 transition"
         >
-          <LogOut className="w-4 h-4" /> Switch Role / Sign Out
+          <LogOut className="w-4 h-4" /> Switch Workspace / Sign Out
         </Link>
       </div>
     </aside>

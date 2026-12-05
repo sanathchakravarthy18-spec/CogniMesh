@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileUp, CheckCircle2, ArrowRight, Sparkles } from 'lucide-react';
+import { FileUp, CheckCircle2, ArrowRight } from 'lucide-react';
 import { uploadSyllabus } from '../services/api';
 
 export default function SyllabusUpload() {
@@ -9,11 +9,26 @@ export default function SyllabusUpload() {
   const [result, setResult] = useState(null);
   const navigate = useNavigate();
 
-  const handleCompile = async (useSample = false) => {
+  const [error, setError] = useState('');
+
+  const handleCompile = async () => {
+    if (!file) {
+      setError('Please select a syllabus PDF first.');
+      return;
+    }
+
     setLoading(true);
-    const data = await uploadSyllabus(useSample ? null : file, { forceSample: useSample });
-    setResult(data);
-    setLoading(false);
+    setError('');
+    setResult(null);
+
+    try {
+      const data = await uploadSyllabus(file);
+      setResult(data);
+    } catch (err) {
+      setError(err.message || 'Syllabus upload failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -23,10 +38,10 @@ export default function SyllabusUpload() {
           Syllabus Compiler
         </span>
         <h1 className="text-2xl font-bold text-slate-900 mt-1">
-          Compile Syllabus or Deck into Concept Graph
+          Compile Syllabus PDF into Concept Graph
         </h1>
         <p className="text-sm text-slate-500 mt-0.5">
-          Extracts modules, concept IDs, prerequisite links, and CO/PO tags.
+          Extracts modules, concepts, prerequisite links, and CO/PO tags from the selected PDF.
         </p>
       </div>
 
@@ -34,38 +49,31 @@ export default function SyllabusUpload() {
         <label className="flex flex-col items-center justify-center border-2 border-dashed border-slate-300 rounded-xl p-8 cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30 transition">
           <FileUp className="w-8 h-8 text-indigo-500 mb-2" />
           <span className="text-sm font-medium text-slate-700">
-            {file ? file.name : 'Click to select a PPTX, PPT, PDF, or TXT file'}
+            {file ? file.name : 'Click to select a Syllabus PDF'}
           </span>
-          <span className="text-xs text-slate-400 mt-1">
-            PPTX, PPT, PDF, TXT, MD
-          </span>
+          <span className="text-xs text-slate-400 mt-1">PDF up to 10MB</span>
           <input
             type="file"
-            accept=".pptx,.ppt,.pdf,.txt,.md"
+            accept=".pdf"
             className="hidden"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
           />
         </label>
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            onClick={() => handleCompile(false)}
-            disabled={!file || loading}
-            className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {loading ? 'Compiling...' : 'Compile Uploaded File'}
-          </button>
-
-          <button
-            onClick={() => handleCompile(true)}
-            disabled={loading}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-sm font-medium hover:bg-slate-50"
-          >
-            <Sparkles className="w-4 h-4 text-indigo-600" />
-            Load Prepared Demo Syllabus
-          </button>
-        </div>
+        <button
+          onClick={handleCompile}
+          disabled={!file || loading}
+          className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+        >
+          {loading ? 'Compiling...' : 'Compile Uploaded PDF'}
+        </button>
       </div>
+
+      {error && (
+        <div className="text-red-500 mt-4">
+          {error}
+        </div>
+      )}
 
       {result && (
         <div className="bg-white border border-emerald-200 rounded-xl p-6 space-y-4 shadow-2xs">
@@ -83,15 +91,15 @@ export default function SyllabusUpload() {
           </div>
 
           <div className="grid sm:grid-cols-2 gap-3">
-            {result.concepts.map((c) => (
-              <div key={c.concept_id} className="p-3 rounded-lg border border-slate-200 bg-slate-50">
+            {result.concepts.map((concept) => (
+              <div key={concept.concept_id} className="p-3 rounded-lg border border-slate-200 bg-slate-50">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-mono text-slate-500">{c.concept_id}</span>
+                  <span className="font-mono text-slate-500">{concept.concept_id}</span>
                   <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-medium">
-                    {c.co_tags?.join(', ')} · {c.po_tags?.join(', ')}
+                    {concept.co_tags?.join(', ')} · {concept.po_tags?.join(', ')}
                   </span>
                 </div>
-                <p className="text-sm font-semibold text-slate-900 mt-1">{c.title}</p>
+                <p className="text-sm font-semibold text-slate-900 mt-1">{concept.title}</p>
               </div>
             ))}
           </div>
